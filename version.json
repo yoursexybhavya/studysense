@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2.2",
+  "versionCode": 4,
+  "versionName": "1.2.3",
   "apkUrl": "https://studysense-eight.vercel.app/StudySense.apk",
   "githubReleasesApi": "https://api.github.com/repos/yoursexybhavya/studysense/releases/latest",
-  "releaseNotes": "StudySense v1.2.2: Connection-gated dashboard & ESP32 profile sync, 3x Blue LED connection flicker, >=1s buzzer confirmation, native Android/iOS BLE & SoftAP Wi-Fi binding."
+  "releaseNotes": "StudySense v1.2.3: Offline CSS bundle (no SoftAP hang), Blue Standby <-> Green Sensor Monitoring button mode switching, PIR edge + 3-sample ultrasonic fusion, compact BLE config & LED telemetry, Android online auto-update."
 }

@@ -286,16 +286,16 @@ public class MainActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionCode;
         } catch (Exception e) {
-            return 3;
+            return 4;
         }
     }
 
     private String getInstalledVersionName() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.2.2";
+            return info.versionName != null ? info.versionName : "1.2.3";
         } catch (Exception e) {
-            return "1.2.2";
+            return "1.2.3";
         }
     }
 
@@ -341,7 +341,7 @@ public class MainActivity extends Activity {
 
     private UpdateMetadata fetchFromVercelFeed() {
         try {
-            String raw = httpGetString(VERCEL_VERSION_URL, false);
+            String raw = httpGetString(VERCEL_VERSION_URL + "?t=" + System.currentTimeMillis(), false);
             JSONObject obj = new JSONObject(raw);
             int code = obj.optInt("versionCode", 0);
             String name = obj.optString("versionName", "");
@@ -430,9 +430,11 @@ public class MainActivity extends Activity {
 
     private void downloadAndInstallApk(String apkUrl) {
         notifyWebToast("Downloading StudySense update...", false);
+        final boolean wasBound = studyWifiBound;
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
+                if (wasBound) unbindStudyWifiNetwork();
                 String currentUrl = apkUrl;
                 for (int hops = 0; hops < 5; hops++) {
                     conn = (HttpURLConnection) new URL(currentUrl).openConnection();
@@ -490,6 +492,7 @@ public class MainActivity extends Activity {
                 notifyWebToast("Update download failed", true);
             } finally {
                 if (conn != null) conn.disconnect();
+                if (wasBound) bindStudyWifiNetwork();
             }
         }).start();
     }

@@ -208,7 +208,7 @@ async function runNodeVmAndApiAssertions() {
         };
       }
       if (url.startsWith('/version.json')) {
-        return { ok: true, status: 200, json: async () => ({ versionCode: 3, versionName: '1.2.2' }) };
+        return { ok: true, status: 200, json: async () => ({ versionCode: 4, versionName: '1.2.3' }) };
       }
       throw new Error('Unexpected fetch: ' + url);
     },
