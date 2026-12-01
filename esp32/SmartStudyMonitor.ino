@@ -166,13 +166,14 @@ unsigned long lastBleNotifyMs    = 0;
 constexpr unsigned long SENSOR_INTERVAL_MS = 80; // High speed 12.5Hz sampling
 
 // Button Debounce & Timing (Non-blocking state integration)
-constexpr unsigned long BTN_DEBOUNCE_MS   = 45;
-constexpr unsigned long BTN_LONG_PRESS_MS = 700;
+constexpr unsigned long BTN_DEBOUNCE_MS   = 25;
+constexpr unsigned long BTN_LONG_PRESS_MS = 600;
 
 struct ButtonDebouncer {
-  bool lastRawReading        = HIGH;
   bool stableState           = HIGH;
-  unsigned long lastEdgeMs   = 0;
+  unsigned long candidateSinceMs = 0;
+  bool candidateActive       = false;
+  bool candidateLevel        = HIGH;
   unsigned long pressStartMs = 0;
   bool longPressHandled      = false;
 };
@@ -631,26 +632,31 @@ void clearSensorAlerts() {
   }
 }
 
-// Returns 0 = none, 1 = short press (<1000ms on release), 2 = long press (>=1000ms on hold)
+// Returns 0 = none, 1 = short press (<600ms on release), 2 = long press (>=600ms on hold)
 uint8_t stepButtonDebouncer(ButtonDebouncer& b, bool rawReading, unsigned long now) {
-  if (rawReading != b.lastRawReading) {
-    b.lastEdgeMs = now;
-    b.lastRawReading = rawReading;
-  }
-  if ((now - b.lastEdgeMs) >= BTN_DEBOUNCE_MS && rawReading != b.stableState) {
-    b.stableState = rawReading;
-    if (b.stableState == LOW) {
-      b.pressStartMs = now;
-      b.longPressHandled = false;
-      return 0;
-    } else {
-      if (!b.longPressHandled) {
-        return 1;
+  if (rawReading == b.stableState) {
+    b.candidateActive = false;
+  } else {
+    if (!b.candidateActive || b.candidateLevel != rawReading) {
+      b.candidateActive = true;
+      b.candidateLevel = rawReading;
+      b.candidateSinceMs = now;
+    } else if ((now - b.candidateSinceMs) >= BTN_DEBOUNCE_MS) {
+      b.stableState = rawReading;
+      b.candidateActive = false;
+      if (b.stableState == LOW) {
+        b.pressStartMs = now;
+        b.longPressHandled = false;
+        return 0;
+      } else {
+        if (!b.longPressHandled) {
+          return 1;
+        }
+        return 0;
       }
-      return 0;
     }
   }
-  if (b.stableState == LOW && rawReading == LOW && !b.longPressHandled &&
+  if (b.stableState == LOW && !b.longPressHandled &&
       (now - b.pressStartMs) >= BTN_LONG_PRESS_MS) {
     b.longPressHandled = true;
     return 2;
@@ -697,6 +703,30 @@ void handleShortButtonPress() {
     return;
   }
 
+  // If unconnected in Auto Mode, tapping the physical button switches into Manual Mode (Green Study)
+  // so standalone button presses always work instead of staying stuck on Blue LED.
+  if (isAutoMode && !appConnected) {
+    isAutoMode = false;
+    userPausedInAuto = false;
+    clearSensorAlerts();
+    manualOverrideActive = false;
+    manualBuzzerOn = false;
+    setTimerForState(STATE_STUDY);
+    lastPresenceSeenMs = millis();
+    studentPresent = true;
+    lastSecondTickMs = millis();
+    saveSystemStateToPrefs();
+    {
+      bool g, b, r;
+      updateLEDs(g, b, r);
+    }
+    triggerBuzzer(1, 80, 50);
+    bleNotifyPending = true;
+    publishBleStatus(bleClientConnected);
+    Serial.println("[BTN] Short press standalone -> Switched to MANUAL Mode (Green Study ON)");
+    return;
+  }
+
   // MANUAL MODE: Physical short press cycles Green (Study) -> Red (Manual Alert) -> Blue (Standby) standalone
   if (!isAutoMode) {
     userPausedInAuto = false;
@@ -730,13 +760,7 @@ void handleShortButtonPress() {
     return;
   }
 
-  if (!appConnected) {
-    Serial.println("[BTN] Ignored start/resume in Auto Mode while waiting for app connection (Hold >=0.7s for Manual)");
-    triggerBuzzer(1, 40, 40);
-    return;
-  }
-
-  // AUTO MODE NORMAL JOURNEY STAGES:
+  // AUTO MODE NORMAL JOURNEY STAGES (Connected):
   if (currentState == STATE_IDLE) {
     userPausedInAuto = false;
     if (isBreakSession) {
