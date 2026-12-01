@@ -3,9 +3,17 @@ package com.studysense.app;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.RouteInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,6 +30,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONArray;
@@ -36,6 +45,10 @@ public class MainActivity extends Activity {
     private WebView webView;
     private String pendingApkUrl = null;
     private volatile boolean updateCheckInFlight = false;
+    private volatile boolean studyWifiBound = false;
+    private StudySenseBleClient bleClient;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback wifiCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -58,6 +71,29 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         settings.setUserAgentString(settings.getUserAgentString() + " StudySenseAndroid");
 
+        bleClient = new StudySenseBleClient(this, new StudySenseBleClient.Callback() {
+            @Override
+            public void onState(String state, String detail) {
+                dispatchJs("if(window._onNativeBleState)window._onNativeBleState("
+                        + JSONObject.quote(state) + "," + JSONObject.quote(detail != null ? detail : "") + ");");
+            }
+
+            @Override
+            public void onStatusPayload(String payload) {
+                dispatchJs("if(window._onNativeBleStatus)window._onNativeBleStatus("
+                        + JSONObject.quote(payload) + ");");
+            }
+
+            @Override
+            public void onProfilesPayload(String payload) {
+                dispatchJs("if(window._onNativeBleProfiles)window._onNativeBleProfiles("
+                        + JSONObject.quote(payload) + ");");
+            }
+        });
+
+        connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        registerStudyWifiWatcher();
+
         webView.addJavascriptInterface(new StudySenseNativeBridge(), "StudySenseNative");
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient());
@@ -67,8 +103,29 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (bleClient != null) bleClient.disconnect();
+        if (connectivityManager != null && wifiCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(wifiCallback); } catch (Exception ignored) {}
+        }
+        unbindStudyWifiNetwork();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (bleClient != null) {
+            bleClient.handlePermissionsResult(requestCode);
+        }
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (bleClient != null && requestCode == StudySenseBleClient.REQ_ENABLE_BT) {
+            bleClient.handleEnableBtResult(requestCode, resultCode);
+        }
         if (requestCode == REQ_INSTALL_PERMISSION && pendingApkUrl != null) {
             String urlToInstall = pendingApkUrl;
             pendingApkUrl = null;
@@ -89,9 +146,93 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void dispatchJs(String script) {
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(script, null);
+            }
+        });
+    }
+
+    private boolean isStudySoftApNetwork(Network net) {
+        if (connectivityManager == null || net == null) return false;
+        NetworkCapabilities nc = connectivityManager.getNetworkCapabilities(net);
+        if (nc == null || !nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false;
+        LinkProperties lp = connectivityManager.getLinkProperties(net);
+        if (lp == null) return false;
+        for (LinkAddress la : lp.getLinkAddresses()) {
+            InetAddress addr = la.getAddress();
+            if (addr != null && addr.getHostAddress() != null && addr.getHostAddress().startsWith("192.168.4.")) {
+                return true;
+            }
+        }
+        for (RouteInfo ri : lp.getRoutes()) {
+            InetAddress gw = ri.getGateway();
+            if (gw != null && "192.168.4.1".equals(gw.getHostAddress())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean bindStudyWifiNetwork() {
+        if (connectivityManager == null) return false;
+        for (Network net : connectivityManager.getAllNetworks()) {
+            if (isStudySoftApNetwork(net)) {
+                boolean bound = connectivityManager.bindProcessToNetwork(net);
+                studyWifiBound = bound;
+                return bound;
+            }
+        }
+        return false;
+    }
+
+    private void unbindStudyWifiNetwork() {
+        if (connectivityManager != null && studyWifiBound) {
+            connectivityManager.bindProcessToNetwork(null);
+            studyWifiBound = false;
+        }
+    }
+
+    private void registerStudyWifiWatcher() {
+        if (connectivityManager == null) return;
+        try {
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+            wifiCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    if (isStudySoftApNetwork(network)) {
+                        connectivityManager.bindProcessToNetwork(network);
+                        studyWifiBound = true;
+                    }
+                }
+
+                @Override
+                public void onLinkPropertiesChanged(Network network, LinkProperties linkProperties) {
+                    if (isStudySoftApNetwork(network)) {
+                        connectivityManager.bindProcessToNetwork(network);
+                        studyWifiBound = true;
+                    }
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    if (studyWifiBound && !bindStudyWifiNetwork()) {
+                        unbindStudyWifiNetwork();
+                    }
+                }
+            };
+            connectivityManager.registerNetworkCallback(req, wifiCallback);
+            bindStudyWifiNetwork();
+        } catch (Exception ignored) {}
+    }
+
     private class StudySenseNativeBridge {
         @JavascriptInterface
         public void checkForUpdates() {
+            unbindStudyWifiNetwork();
             runUpdateCheck(false);
         }
 
@@ -104,6 +245,41 @@ public class MainActivity extends Activity {
         public String getVersionName() {
             return getInstalledVersionName();
         }
+
+        @JavascriptInterface
+        public boolean isBleSupported() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void bleConnect() {
+            if (bleClient != null) bleClient.connect();
+        }
+
+        @JavascriptInterface
+        public void bleDisconnect() {
+            if (bleClient != null) bleClient.disconnect();
+        }
+
+        @JavascriptInterface
+        public void bleWrite(String payload) {
+            if (bleClient != null) bleClient.write(payload);
+        }
+
+        @JavascriptInterface
+        public boolean isBleConnected() {
+            return bleClient != null && bleClient.isConnected();
+        }
+
+        @JavascriptInterface
+        public boolean bindStudyWifi() {
+            return bindStudyWifiNetwork();
+        }
+
+        @JavascriptInterface
+        public void unbindStudyWifi() {
+            unbindStudyWifiNetwork();
+        }
     }
 
     private int getInstalledVersionCode() {
@@ -111,16 +287,16 @@ public class MainActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionCode;
         } catch (Exception e) {
-            return 2;
+            return 3;
         }
     }
 
     private String getInstalledVersionName() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.2.1";
+            return info.versionName != null ? info.versionName : "1.2.2";
         } catch (Exception e) {
-            return "1.2.1";
+            return "1.2.2";
         }
     }
 
@@ -130,6 +306,7 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             try {
+                if (studyWifiBound) unbindStudyWifiNetwork();
                 UpdateMetadata meta = fetchUpdateMetadata();
                 if (meta == null || meta.apkUrl == null || !meta.apkUrl.startsWith("https://")) {
                     if (!silent) {

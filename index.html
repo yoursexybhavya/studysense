@@ -208,7 +208,7 @@
       #appShell {
         width: 410px;
         max-width: 410px;
-        height: 850px;
+        height: min(850px, calc(100vh - 3rem));
         border-radius: 2.2rem;
         flex-shrink: 0;
         background-color: #0f172a;
@@ -238,10 +238,91 @@
 <body class="flex flex-col items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-slate-100 antialiased md:p-6">
 
   <div id="mainWrapper" class="w-full h-full md:h-auto md:max-w-5xl flex flex-col md:flex-row gap-6 items-center md:items-start justify-center">
-    <div id="appShell" class="w-full h-full md:w-[410px] md:h-[850px] bg-slate-950 md:bg-slate-900 md:rounded-[40px] md:border-[6px] md:border-slate-800 shadow-2xl flex flex-col overflow-hidden relative">
+    <div id="appShell" class="w-full h-full md:w-[410px] md:h-[min(850px,calc(100vh-3rem))] bg-slate-950 md:bg-slate-900 md:rounded-[40px] md:border-[6px] md:border-slate-800 shadow-2xl flex flex-col overflow-hidden relative">
 
-  <!-- ================= FIRST-TIME USER SETUP MODAL (CLEAN LAUNCH) ================= -->
-  <div id="firstTimeSetupModal" class="hidden fixed inset-0 z-[60] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center overflow-y-auto">
+  <!-- ================= DEVICE CONNECTION GATE MODAL (REQUIRED BEFORE PROFILES LOAD) ================= -->
+  <div id="deviceConnectModal" class="fixed md:absolute inset-0 z-[65] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center justify-center p-5 text-center overflow-y-auto">
+    <div class="w-full max-w-sm space-y-4 my-auto">
+      <div class="w-16 h-16 mx-auto rounded-3xl bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center shadow-2xl shadow-sky-500/30 relative">
+        <i class="fa-solid fa-microchip text-white text-2xl"></i>
+        <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+        </span>
+      </div>
+
+      <div>
+        <span id="connectGateBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold uppercase tracking-wider mb-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span> Blue LED Standby • Not Connected
+        </span>
+        <h2 class="text-xl font-bold text-white tracking-tight">Please Connect to StudySense</h2>
+        <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+          Stored student profiles live on your ESP32 module. Connect via Bluetooth or Wi-Fi to load your hardware profiles.
+        </p>
+      </div>
+
+      <button id="connectGetStartedBtn" type="button" onclick="showConnectGuidedSteps()"
+        class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-sm shadow-xl shadow-cyan-500/25 active:scale-95 transition flex items-center justify-center gap-2">
+        <span>Get Started &amp; Connect</span>
+        <i class="fa-solid fa-arrow-right"></i>
+      </button>
+
+      <!-- Auto-revealed Guided Steps -->
+      <div id="connectGuideSteps" class="hidden glass-card p-4 rounded-2xl space-y-3 text-left border border-slate-800">
+        <div class="flex items-start gap-2.5">
+          <span class="w-5 h-5 rounded-full bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+          <div class="text-[11px] text-slate-300 leading-relaxed">
+            <p class="font-semibold text-white">Power On ESP32 Module</p>
+            <p class="text-slate-400">Confirm only the <span class="text-sky-400 font-semibold">Blue LED</span> glows steadily on standby.</p>
+          </div>
+        </div>
+
+        <div class="flex items-start gap-2.5">
+          <span class="w-5 h-5 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+          <div class="text-[11px] text-slate-300 leading-relaxed flex-1">
+            <p class="font-semibold text-white">Connect via Bluetooth or Wi-Fi</p>
+            <p class="text-slate-400 mb-2">Bluetooth pairs directly to <code class="text-indigo-300">StudyMonitor</code>. For Wi-Fi Hotspot <code class="text-cyan-300">StudyMonitor</code> (pw <code class="text-cyan-300">study1234</code>), your phone gets <code class="text-slate-300">192.168.4.2</code> &amp; module runs at <code class="text-cyan-300">192.168.4.1</code>.</p>
+            <div class="space-y-2">
+              <button type="button" onclick="connectBLE()" class="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition active:scale-95">
+                <i class="fa-brands fa-bluetooth-b"></i> Connect via Bluetooth (StudyMonitor)
+              </button>
+              <div class="flex gap-1.5">
+                <input id="gateEspIpInput" type="text" value="192.168.4.1" oninput="document.getElementById('espIpInput').value = this.value"
+                  class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                <button type="button" onclick="connectESP32FromGate(false)" class="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition active:scale-95 shrink-0">
+                  Wi-Fi Connect
+                </button>
+              </div>
+              <div id="httpsMixedContentNote" class="hidden p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200 space-y-1.5">
+                <p><i class="fa-solid fa-shield-halved mr-1 text-amber-400"></i> HTTPS websites cannot fetch local HTTP <code class="text-white">192.168.4.1</code> directly. Use <strong>Connect via Bluetooth</strong> above, use our Mobile App, or open the module dashboard directly:</p>
+                <a href="http://192.168.4.1" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-cyan-300 font-bold underline">
+                  Open http://192.168.4.1 <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-start gap-2.5">
+          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+          <div class="text-[11px] text-slate-300 leading-relaxed">
+            <p class="font-semibold text-white">Auto-Load or Create Profile</p>
+            <p class="text-slate-400">Blue LED flickers <strong class="text-white">3x</strong> on link. Saved ESP32 profiles load automatically; if empty, profile creation pops up (saving rings a &ge;1s buzzer beep).</p>
+          </div>
+        </div>
+
+        <p id="connectGateLog" class="text-[10px] text-cyan-300 font-mono pt-1 border-t border-slate-800">Ready to connect to StudyMonitor...</p>
+      </div>
+
+      <div class="hidden md:block pt-1">
+        <button id="desktopPreviewBtn" type="button" onclick="enterDesktopPreviewMode()" class="text-[11px] text-slate-400 hover:text-cyan-300 underline transition">
+          Preview on Desktop PC Simulator (No Hardware)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= FIRST-TIME USER SETUP MODAL (NEW PROFILE CREATION) ================= -->
+  <div id="firstTimeSetupModal" class="hidden fixed md:absolute inset-0 z-[68] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center overflow-y-auto">
     <div class="w-full max-w-sm space-y-5 my-auto">
       <div class="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center shadow-2xl shadow-cyan-500/30">
         <i class="fa-solid fa-brain text-white text-3xl"></i>
@@ -314,13 +395,13 @@
   </div>
 
   <!-- In-App Toast Notification -->
-  <div id="toastBanner" class="hidden fixed top-14 left-4 right-4 z-[80] bg-slate-800/95 border border-cyan-500/40 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 backdrop-blur-md">
+  <div id="toastBanner" class="hidden pointer-events-none fixed md:absolute top-14 left-4 right-4 z-[80] bg-slate-800/95 border border-cyan-500/40 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 backdrop-blur-md">
     <i id="toastIcon" class="fa-solid fa-circle-check text-cyan-400"></i>
     <span id="toastText">Saved!</span>
   </div>
 
   <!-- In-App Add Profile Modal -->
-  <div id="addProfileModal" class="hidden fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-6">
+  <div id="addProfileModal" class="hidden fixed md:absolute inset-0 z-[68] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-6">
     <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
         <h3 class="font-bold text-base text-white">Add Student Profile</h3>
@@ -339,7 +420,7 @@
   </div>
 
   <!-- In-App Confirmation Modal -->
-  <div id="confirmModal" class="hidden fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-6">
+  <div id="confirmModal" class="hidden fixed md:absolute inset-0 z-[75] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-6">
     <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-4 shadow-2xl">
       <div class="flex items-start gap-3">
         <div class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
@@ -651,7 +732,7 @@
       <div class="glass-card p-4 rounded-2xl flex items-center justify-between">
         <div>
           <span class="text-xs font-semibold text-white">App Version</span>
-          <p id="appVersionText" class="text-[10px] text-emerald-400 mt-0.5"><i class="fa-solid fa-check-circle mr-1"></i> Version 1.2.1 (Up to date)</p>
+          <p id="appVersionText" class="text-[10px] text-emerald-400 mt-0.5"><i class="fa-solid fa-check-circle mr-1"></i> Version 1.2.2 (Up to date)</p>
         </div>
         <button id="checkUpdatesBtn" onclick="checkAppUpdates()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-300 border border-slate-700">
           Check Updates
@@ -871,8 +952,8 @@
   <!-- ================= JAVASCRIPT CONTROLLER ENGINE ================= -->
   <script>
     // --- 1. CONSTANTS & USER PROFILES STATE (NO DUMMY DATA) ---
-    const APP_VERSION_NAME = '1.2.1';
-    const APP_VERSION_CODE = 2;
+    const APP_VERSION_NAME = '1.2.2';
+    const APP_VERSION_CODE = 3;
     const CLOUD_API_BASE = 'https://studysense-eight.vercel.app';
     function getApiBase() {
       return location.protocol === 'file:' ? CLOUD_API_BASE : '';
@@ -901,6 +982,7 @@
 
       return {
         id: safeId,
+        espSlot: (typeof raw.espSlot === 'number' && Number.isInteger(raw.espSlot) && raw.espSlot >= 0 && raw.espSlot < 3) ? raw.espSlot : undefined,
         name: trimmedName,
         color: safeColor,
         studyMins: clampInt(raw.studyMins, 1, 180, 25),
@@ -974,13 +1056,24 @@
     let timerInterval = null;
 
     // ESP32 Link & Operating Mode State
+    const BLE_SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+    const BLE_STATUS_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+    const BLE_CMD_UUID = '82896244-0853-4e43-996c-850c5a6c7b21';
+    const BLE_PROFILES_UUID = 'f3b6a910-4c72-4d38-b5e1-98a42c1d0f3a';
+    const PROFILE_SLOT_COLORS = ['bg-cyan-600', 'bg-indigo-600', 'bg-purple-600'];
+
     let espConnected = false;
     let espTransport = 'none';
     let espPollInterval = null;
+    let gatePollInterval = null;
     let autoMode = true;
     let manualState = { green: true, blue: false, red: false, buzzer: false };
     let bleDevice = null;
     let bleCommandChar = null;
+    let bleProfilesChar = null;
+    let desktopDemoUnlocked = false;
+    let _lastEspProfilesSig = '';
+    let _espSyncInFlight = false;
 
     // Audio & UI
     let audioCtx = null;
@@ -1063,8 +1156,92 @@
       }
     }
 
-    // --- 2. INITIALIZATION ON LAUNCH ---
+    // --- 2. INITIALIZATION ON LAUNCH (CONNECTION-GATED) ---
     let _studySenseInitialized = false;
+    function setGateLog(msg) {
+      const gateLog = document.getElementById('connectGateLog');
+      if (gateLog) gateLog.innerText = msg;
+      const syncLog = document.getElementById('espSyncLog');
+      if (syncLog) syncLog.innerText = msg;
+    }
+
+    function showConnectGuidedSteps() {
+      const steps = document.getElementById('connectGuideSteps');
+      if (steps) steps.classList.remove('hidden');
+      const btn = document.getElementById('connectGetStartedBtn');
+      if (btn) {
+        btn.innerHTML = '<span>Follow Connection Steps Below</span><i class="fa-solid fa-chevron-down"></i>';
+      }
+      if (location.protocol === 'https:') {
+        const note = document.getElementById('httpsMixedContentNote');
+        if (note) note.classList.remove('hidden');
+      }
+    }
+
+    function renderUnconnectedDashboard() {
+      pauseTimer();
+      _lastEspProfilesSig = '';
+      if (!desktopDemoUnlocked) {
+        profiles = [];
+        activeProfileId = null;
+      }
+
+      const gate = document.getElementById('deviceConnectModal');
+      if (gate && !espConnected && !desktopDemoUnlocked) {
+        gate.classList.remove('hidden');
+      }
+      const ftux = document.getElementById('firstTimeSetupModal');
+      if (ftux && !espConnected && !desktopDemoUnlocked) {
+        ftux.classList.add('hidden');
+      }
+
+      document.getElementById('activeName').innerText = 'Device Not Connected';
+      const av = document.getElementById('activeAvatar');
+      av.innerText = '--';
+      av.className = 'w-7 h-7 rounded-full bg-slate-700 flex items-center justify-center font-bold text-xs text-slate-300';
+
+      document.getElementById('settingsProfileName').innerText = 'Not Connected';
+      document.getElementById('todayStudyStat').innerText = '-- mins';
+      document.getElementById('targetGoalText').innerHTML = '<i class="fa-regular fa-bell mr-1"></i> Connect ESP32 first';
+      document.getElementById('timerStatusLabel').innerText = 'DEVICE NOT CONNECTED';
+      document.getElementById('timerDisplay').innerText = '--:--';
+      drawTimerRing(0);
+      document.getElementById('distanceStat').innerText = '-- cm';
+      document.getElementById('distanceStatus').innerText = 'Standby (Connect Device)';
+      document.getElementById('distanceStatus').className = 'text-[10px] text-slate-400 font-medium';
+      document.getElementById('presenceStat').innerText = 'Waiting for Link';
+      document.getElementById('presenceStat').className = 'text-sm font-bold text-sky-400';
+
+      renderHardwareLEDs(false, true, false, false, 'Blue LED ON: Standby Waiting for Connection');
+      renderProfilesGrid();
+      updateConnectionUI('local');
+    }
+
+    function enterDesktopPreviewMode() {
+      desktopDemoUnlocked = true;
+      clearInterval(gatePollInterval);
+      const gate = document.getElementById('deviceConnectModal');
+      if (gate) gate.classList.add('hidden');
+      let restored = [];
+      try {
+        const raw = localStorage.getItem('studysense_profiles');
+        if (raw && localStorage.getItem(CLEAN_KEY)) {
+          restored = sanitizeProfilesList(JSON.parse(raw));
+        }
+      } catch (e) {}
+      profiles = restored;
+      const savedActive = Number(localStorage.getItem('studysense_active_id'));
+      activeProfileId = profiles.length > 0 ? (profiles.some(p => p.id === savedActive) ? savedActive : profiles[0].id) : null;
+      if (profiles.length === 0) {
+        openFirstTimeSetup();
+      } else {
+        loadProfileIntoApp(getActiveProfile());
+        renderProfilesGrid();
+      }
+      runSimulator();
+      showToast('Desktop PC Simulator Preview active');
+    }
+
     function initStudySenseApp() {
       if (_studySenseInitialized) return;
       _studySenseInitialized = true;
@@ -1073,29 +1250,35 @@
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
 
-      const savedIp = localStorage.getItem('studysense_esp_ip');
-      if (savedIp) document.getElementById('espIpInput').value = savedIp;
+      let savedIp = (localStorage.getItem('studysense_esp_ip') || '').trim();
+      if (!savedIp || savedIp === '192.168.1.100') {
+        savedIp = '192.168.4.1';
+        localStorage.setItem('studysense_esp_ip', savedIp);
+      }
+      document.getElementById('espIpInput').value = savedIp;
+      const gateIp = document.getElementById('gateEspIpInput');
+      if (gateIp) gateIp.value = savedIp;
 
       const savedUserId = localStorage.getItem('studysense_user_id');
       const cloudIdInput = document.getElementById('cloudSyncIdInput');
       if (cloudIdInput && savedUserId) cloudIdInput.value = savedUserId;
 
-      // If user has zero profiles, immediately launch first-time onboarding
-      if (!profiles || profiles.length === 0) {
-        openFirstTimeSetup();
-      } else {
-        loadProfileIntoApp(getActiveProfile());
-        renderProfilesGrid();
+      if (location.protocol === 'https:') {
+        const note = document.getElementById('httpsMixedContentNote');
+        if (note) note.classList.remove('hidden');
       }
 
       renderModeUI();
-      updateConnectionUI('local');
-      runSimulator();
+      renderUnconnectedDashboard();
 
       const isNativeWebView = /StudySense/i.test(navigator.userAgent);
-      const hasSavedEsp = Boolean(savedIp);
-      if (location.protocol !== 'https:' && (isNativeWebView || location.hostname === '192.168.4.1' || hasSavedEsp)) {
-        setTimeout(() => pollESP32Status(true), 350);
+      if (location.protocol !== 'https:' && (isNativeWebView || location.hostname === '192.168.4.1' || savedIp)) {
+        setTimeout(() => connectESP32FromGate(true), 300);
+        gatePollInterval = setInterval(() => {
+          if (!espConnected && !desktopDemoUnlocked) {
+            connectESP32FromGate(true);
+          }
+        }, 3000);
       }
     }
 
@@ -1113,17 +1296,18 @@
       setTimeout(() => input.focus(), 100);
     }
 
-    function finishFirstTimeSetup() {
+    async function finishFirstTimeSetup() {
       const input = document.getElementById('setupNameInput');
-      const name = input.value.trim() || "Student";
+      const name = (input.value || '').trim().slice(0, 32) || 'Student';
       const studyMins = clampInt(document.getElementById('setupStudyMins').value, 1, 180, 25);
       const breakMins = clampInt(document.getElementById('setupBreakMins').value, 1, 60, 5);
       const minDist = clampInt(document.getElementById('setupMinDist').value, 15, 60, 30);
 
       const newProfile = {
-        id: Date.now(),
+        id: 100,
+        espSlot: 0,
         name: name,
-        color: "bg-cyan-600",
+        color: 'bg-cyan-600',
         studyMins: studyMins,
         breakMins: breakMins,
         minDist: minDist,
@@ -1140,26 +1324,137 @@
       document.getElementById('firstTimeSetupModal').classList.add('hidden');
       loadProfileIntoApp(newProfile);
       renderProfilesGrid();
-      showToast(`Welcome, ${name}! Your profile is ready.`);
+      if (espConnected) {
+        await saveProfileToESP32(newProfile, false);
+        showToast(`Saved ${name} to ESP32 (1s buzzer confirmation)!`);
+      } else {
+        showToast(`Welcome, ${name}! Your profile is ready.`);
+      }
       syncToCloud(true);
     }
 
     async function resetToFirstTimeSetup() {
-      const confirmed = await askConfirm('Reset Setup?', 'Reset all profiles and restart setup?', 'Reset All');
+      const confirmed = await askConfirm('Reset Setup?', 'Clear all profiles on app and ESP32 hardware and restart setup?', 'Reset All');
       if (confirmed) {
+        if (espConnected) {
+          for (let slot = 0; slot < 3; slot++) {
+            await deleteProfileOnESP32(slot);
+          }
+        }
         profiles = [];
         activeProfileId = null;
+        _lastEspProfilesSig = '';
         localStorage.removeItem('studysense_profiles');
         localStorage.removeItem('studysense_active_id');
+        localStorage.removeItem('studysense_esp_ip');
+        localStorage.removeItem('studysense_user_id');
+        document.getElementById('espIpInput').value = '192.168.4.1';
+        const gateIp = document.getElementById('gateEspIpInput');
+        if (gateIp) gateIp.value = '192.168.4.1';
+        const cloudInput = document.getElementById('cloudSyncIdInput');
+        if (cloudInput) cloudInput.value = '';
         pauseTimer();
         renderProfilesGrid();
         openFirstTimeSetup();
       }
     }
 
-    // --- 4. PROFILE MANAGEMENT ---
-    function loadProfileIntoApp(profile) {
-      if (!profile) return;
+    // --- 4. PROFILE MANAGEMENT & ESP32 HARDWARE SYNC ---
+    function getNextFreeEspSlot() {
+      const used = new Set((profiles || []).map(p => p.espSlot).filter(s => typeof s === 'number'));
+      for (let i = 0; i < 3; i++) {
+        if (!used.has(i)) return i;
+      }
+      return 0;
+    }
+
+    function applyESP32ProfilesPayload(data) {
+      if (!data || typeof data !== 'object') return;
+      const rawItems = Array.isArray(data.items)
+        ? data.items.map(it => ({
+            slot: clampInt(it.i, 0, 2, 0),
+            configured: true,
+            name: it.n,
+            studyM: it.s,
+            breakM: it.b,
+            minCm: it.cm,
+            postureAlert: Boolean(Number(it.pa)),
+            buzzer: Boolean(Number(it.bz)),
+            led: Boolean(Number(it.ld)),
+            studiedM: it.st
+          }))
+        : (Array.isArray(data.profiles)
+            ? data.profiles.map((p, idx) => ({
+                slot: typeof p.idx === 'number' ? p.idx : idx,
+                configured: p.configured !== false && typeof p.name === 'string' && p.name.trim().length > 0,
+                name: p.name,
+                studyM: p.studyM,
+                breakM: p.breakM,
+                minCm: p.minCm,
+                postureAlert: p.postureAlert,
+                buzzer: p.buzzer,
+                led: p.led,
+                studiedM: p.studiedM
+              }))
+            : null);
+
+      if (!rawItems) return;
+
+      const mapped = [];
+      rawItems.forEach((item) => {
+        if (!item.configured) return;
+        const cleanName = typeof item.name === 'string' ? item.name.trim().slice(0, 32) : '';
+        if (!cleanName || LEGACY_DUMMY_NAMES.includes(cleanName.toLowerCase())) return;
+        const slot = clampInt(item.slot, 0, 2, mapped.length % 3);
+        mapped.push({
+          id: 100 + slot,
+          espSlot: slot,
+          name: cleanName,
+          color: PROFILE_SLOT_COLORS[slot % PROFILE_SLOT_COLORS.length],
+          studyMins: clampInt(item.studyM, 1, 180, 25),
+          breakMins: clampInt(item.breakM, 1, 60, 5),
+          minDist: clampInt(item.minCm, 15, 60, 30),
+          postureAlert: typeof item.postureAlert === 'boolean' ? item.postureAlert : true,
+          buzzer: typeof item.buzzer === 'boolean' ? item.buzzer : true,
+          led: typeof item.led === 'boolean' ? item.led : true,
+          todayStudied: clampInt(item.studiedM, 0, 1440, 0)
+        });
+      });
+
+      const activeSlot = clampInt(
+        typeof data.active === 'number' ? data.active : data.activeProfile,
+        0, 2, 0
+      );
+      const sig = `${activeSlot}|` + mapped.map(p =>
+        `${p.espSlot}:${p.name}:${p.studyMins}:${p.breakMins}:${p.minDist}:${p.postureAlert}:${p.buzzer}:${p.led}:${p.todayStudied}`
+      ).join(';');
+
+      if (sig === _lastEspProfilesSig) return;
+      _lastEspProfilesSig = sig;
+      profiles = mapped;
+
+      if (mapped.length === 0) {
+        activeProfileId = null;
+        saveToStorage();
+        renderProfilesGrid();
+        openFirstTimeSetup();
+        return;
+      }
+
+      const active = mapped.find(p => p.espSlot === activeSlot) || mapped[0];
+      activeProfileId = active.id;
+      saveToStorage();
+      const ftux = document.getElementById('firstTimeSetupModal');
+      if (ftux) ftux.classList.add('hidden');
+      loadProfileIntoApp(active, { skipTimerReset: true });
+      renderProfilesGrid();
+    }
+
+    function loadProfileIntoApp(profile, options = {}) {
+      if (!profile) {
+        if (!espConnected && !desktopDemoUnlocked) renderUnconnectedDashboard();
+        return;
+      }
       const safeName = typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : 'Student';
       const safeColor = (typeof profile.color === 'string' && PROFILE_COLOR_RE.test(profile.color)) ? profile.color : 'bg-cyan-600';
       document.getElementById('activeName').innerText = safeName;
@@ -1180,20 +1475,27 @@
       document.getElementById('toggleLED').checked = profile.led;
       updateSettingsUI();
 
-      pauseTimer();
-      setTimerMode('study');
+      if (!options || !options.skipTimerReset) {
+        pauseTimer();
+        setTimerMode('study');
+      }
       updateJsonPreview();
-      runSimulator();
+      if (!espConnected) runSimulator();
     }
 
-    function selectProfile(id) {
+    async function selectProfile(id) {
       activeProfileId = id;
       saveToStorage();
-      loadProfileIntoApp(getActiveProfile());
+      const activeP = getActiveProfile();
+      loadProfileIntoApp(activeP);
       renderProfilesGrid();
-      syncToESP32();
+      if (espConnected && activeP) {
+        await saveProfileToESP32(activeP, true);
+        showToast(`Switched to ${activeP.name} (ESP32 buzzer confirmed)`);
+      } else if (activeP) {
+        showToast(`Switched to ${activeP.name}`);
+      }
       syncToCloud(true);
-      showToast(`Switched to ${getActiveProfile().name}`);
       switchTab('home');
     }
 
@@ -1202,8 +1504,12 @@
         await resetToFirstTimeSetup();
         return;
       }
-      const confirmed = await askConfirm('Delete Profile?', 'Are you sure you want to delete this profile?', 'Delete');
+      const target = profiles.find(p => p.id === id);
+      const confirmed = await askConfirm('Delete Profile?', 'Delete this profile from the app and ESP32 hardware?', 'Delete');
       if (!confirmed) return;
+      if (espConnected && target && typeof target.espSlot === 'number') {
+        await deleteProfileOnESP32(target.espSlot);
+      }
       profiles = profiles.filter(p => p.id !== id);
       if (activeProfileId === id) {
         activeProfileId = profiles[0].id;
@@ -1212,7 +1518,7 @@
       loadProfileIntoApp(getActiveProfile());
       renderProfilesGrid();
       syncToCloud(true);
-      showToast('Profile deleted');
+      showToast(espConnected ? 'Profile deleted (ESP32 buzzer confirmed)' : 'Profile deleted');
     }
 
     function renderProfilesGrid() {
@@ -1237,10 +1543,22 @@
       }
       grid.innerHTML = '';
 
+      if (!espConnected && !desktopDemoUnlocked) {
+        grid.innerHTML = `
+          <div class="col-span-2 text-center py-8 glass-card rounded-2xl">
+            <i class="fa-solid fa-link-slash text-sky-400 text-xl mb-2"></i>
+            <p class="text-sm text-slate-300 font-semibold">ESP32 Not Connected</p>
+            <p class="text-xs text-slate-400 mt-1 px-4">Connect StudyMonitor via Bluetooth or Wi-Fi to load stored hardware profiles.</p>
+            <button onclick="document.getElementById('deviceConnectModal').classList.remove('hidden')" class="mt-3 px-4 py-2 bg-cyan-600 rounded-xl text-xs font-bold text-white">Connect Device</button>
+          </div>
+        `;
+        return;
+      }
+
       if (!profiles || profiles.length === 0) {
         grid.innerHTML = `
           <div class="col-span-2 text-center py-8 glass-card rounded-2xl">
-            <p class="text-sm text-slate-400">No profiles yet.</p>
+            <p class="text-sm text-slate-400">No profiles stored yet.</p>
             <button onclick="openFirstTimeSetup()" class="mt-2 px-4 py-2 bg-cyan-600 rounded-xl text-xs font-bold text-white">Create Profile</button>
           </div>
         `;
@@ -1272,6 +1590,14 @@
     }
 
     function openAddProfileModal() {
+      if (!espConnected && !desktopDemoUnlocked) {
+        showToast('Connect your StudySense device first', true);
+        return;
+      }
+      if (espConnected && profiles.length >= 3) {
+        showToast('ESP32 stores up to 3 hardware profiles — delete one first', true);
+        return;
+      }
       const modal = document.getElementById('addProfileModal');
       const input = document.getElementById('newProfileNameInput');
       input.value = '';
@@ -1283,14 +1609,20 @@
       document.getElementById('addProfileModal').classList.add('hidden');
     }
 
-    function confirmAddProfile() {
-      const name = document.getElementById('newProfileNameInput').value.trim();
+    async function confirmAddProfile() {
+      const name = document.getElementById('newProfileNameInput').value.trim().slice(0, 32);
       if (!name) return;
-      const colors = ["bg-indigo-600", "bg-purple-600", "bg-teal-600", "bg-rose-600", "bg-amber-600", "bg-emerald-600"];
+      if (espConnected && profiles.length >= 3) {
+        closeAddProfileModal();
+        showToast('ESP32 stores up to 3 hardware profiles', true);
+        return;
+      }
+      const slot = getNextFreeEspSlot();
       const newProfile = {
-        id: Date.now(),
+        id: espConnected ? (100 + slot) : Date.now(),
+        espSlot: slot,
         name,
-        color: colors[profiles.length % colors.length],
+        color: PROFILE_SLOT_COLORS[slot % PROFILE_SLOT_COLORS.length],
         studyMins: 25,
         breakMins: 5,
         minDist: 30,
@@ -1301,7 +1633,18 @@
       };
       profiles.push(newProfile);
       closeAddProfileModal();
-      selectProfile(newProfile.id);
+      activeProfileId = newProfile.id;
+      saveToStorage();
+      loadProfileIntoApp(newProfile);
+      renderProfilesGrid();
+      if (espConnected) {
+        await saveProfileToESP32(newProfile, false);
+        showToast(`Created ${name} on ESP32 (1s buzzer confirmation)!`);
+      } else {
+        showToast(`Created ${name}`);
+      }
+      syncToCloud(true);
+      switchTab('home');
     }
 
     // --- 5. SETTINGS ---
@@ -1314,9 +1657,12 @@
       document.getElementById('valMinDist').innerText = `${distVal} cm`;
     }
 
-    function saveCurrentProfileSettings() {
+    async function saveCurrentProfileSettings() {
       const p = getActiveProfile();
-      if (!p) return;
+      if (!p) {
+        showToast('Connect device & select a profile first', true);
+        return;
+      }
       p.studyMins = clampInt(document.getElementById('inputStudyDur').value, 1, 180, 25);
       p.breakMins = clampInt(document.getElementById('inputBreakDur').value, 1, 60, 5);
       p.minDist = clampInt(document.getElementById('inputMinDist').value, 15, 60, 30);
@@ -1324,11 +1670,16 @@
       p.buzzer = document.getElementById('toggleBuzzer').checked;
       p.led = document.getElementById('toggleLED').checked;
 
+      _lastEspProfilesSig = '';
       saveToStorage();
       loadProfileIntoApp(p);
-      syncToESP32();
+      if (espConnected) {
+        await saveProfileToESP32(p, false);
+        showToast('Settings saved to ESP32 (1s buzzer confirmation)!');
+      } else {
+        showToast('Settings saved!');
+      }
       syncToCloud();
-      showToast('Settings saved & synced!');
     }
 
     // --- 6. TIMER ENGINE ---
@@ -1425,6 +1776,7 @@
         document.getElementById('timerStatusLabel').innerText = "STUDENT AWAY (PAUSED)";
         return;
       }
+      renderTimerModeUI();
 
       if (timeLeftSeconds > 0) {
         timeLeftSeconds--;
@@ -1731,18 +2083,36 @@
           hardwareOverrides.red,
           hardwareOverrides.buzzer
         );
-      } else if (autoMode) {
-        const leds = computeAutoLEDState(distance, isPresent);
-        renderHardwareLEDs(leds.green, leds.blue, leds.red, postureBad && buzzerEnabled);
+      } else if (!espConnected && !desktopDemoUnlocked) {
+        renderHardwareLEDs(false, true, false, false, 'Blue LED ON: Standby Waiting for Connection');
       } else {
-        renderHardwareLEDs(manualState.green, manualState.blue, manualState.red, manualState.buzzer);
+        if (timerRunning) {
+          const statusLabel = document.getElementById('timerStatusLabel');
+          if (statusLabel) {
+            if (autoMode && !isPresent) {
+              statusLabel.innerText = "STUDENT AWAY (PAUSED)";
+            } else {
+              renderTimerModeUI();
+            }
+          }
+        }
+        if (autoMode) {
+          const leds = computeAutoLEDState(distance, isPresent);
+          renderHardwareLEDs(leds.green, leds.blue, leds.red, postureBad && buzzerEnabled);
+        } else {
+          renderHardwareLEDs(manualState.green, manualState.blue, manualState.red, manualState.buzzer);
+        }
       }
     }
 
     // --- 8. AUDIO FX ---
     function initAudio() {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const AudioCls = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCls) return;
+      try {
+        if (!audioCtx) audioCtx = new AudioCls();
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {}
     }
 
     function playBeep(frequency = 520, duration = 150) {
@@ -1789,12 +2159,14 @@
       }
     }
 
-    // --- 9. ESP32 WI-FI CONTROL ---
-    function getPayloadObject() {
-      const p = getActiveProfile() || {
-        name: "Student", studyMins: 25, breakMins: 5, minDist: 30, postureAlert: true, buzzer: true, led: true
+    // --- 9. ESP32 WI-FI & BLUETOOTH CONTROLLER ---
+    function getPayloadObject(profileOverride = null) {
+      const p = profileOverride || getActiveProfile() || {
+        espSlot: 0, name: "Student", studyMins: 25, breakMins: 5, minDist: 30, postureAlert: true, buzzer: true, led: true
       };
+      const slot = clampInt(p.espSlot, 0, 2, 0);
       return {
+        profileIdx: slot,
         studentName: p.name,
         studyDurationMins: p.studyMins,
         breakDurationMins: p.breakMins,
@@ -1827,9 +2199,11 @@
         if (connBadge) connBadge.className = 'cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-xs font-medium';
         if (disconnectRow) disconnectRow.classList.remove('hidden');
       } else {
-        if (connText) connText.innerText = 'Local Mode';
-        if (connDot) connDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-        if (connBadge) connBadge.className = 'cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium';
+        if (connText) connText.innerText = desktopDemoUnlocked ? 'Simulator Mode' : 'Not Connected';
+        if (connDot) connDot.className = desktopDemoUnlocked ? 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse' : 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
+        if (connBadge) connBadge.className = desktopDemoUnlocked
+          ? 'cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium'
+          : 'cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-medium';
         if (disconnectRow) disconnectRow.classList.add('hidden');
       }
     }
@@ -1863,6 +2237,12 @@
           }
           if (obj.am !== undefined && out.autoMode === undefined) {
             out.autoMode = typeof obj.am === 'boolean' ? obj.am : Number(obj.am) === 1;
+          }
+          if (obj.c !== undefined && out.appConnected === undefined) {
+            out.appConnected = typeof obj.c === 'boolean' ? obj.c : Number(obj.c) === 1;
+          }
+          if (obj.pc !== undefined && out.profileCount === undefined) {
+            out.profileCount = Number(obj.pc);
           }
           if (!out.timerMode && typeof out.stateStr === 'string') {
             const st = out.stateStr.trim().toUpperCase();
@@ -1918,57 +2298,160 @@
       return out;
     }
 
-    async function syncToESP32(force = false) {
-      const ipInput = document.getElementById('espIpInput');
-      if (!ipInput) return;
-      const ip = ipInput.value.trim();
-      if (!ip) return;
-      localStorage.setItem('studysense_esp_ip', ip);
-
-      const payload = getPayloadObject();
+    async function saveProfileToESP32(profile, isSwitchOnly = false) {
+      if (!espConnected || !profile) return false;
+      const slot = clampInt(profile.espSlot, 0, 2, 0);
+      const payload = getPayloadObject(profile);
       updateJsonPreview();
 
-      if (!force && (!espConnected || espTransport !== 'http')) {
-        return;
+      if (espTransport === 'ble') {
+        await sendBLECommand(isSwitchOnly ? `SET_PROF:${slot}` : `CFG:${JSON.stringify(payload)}`);
+        return true;
       }
+      if (espTransport !== 'http' || location.protocol === 'https:') return false;
 
-      const log = document.getElementById('espSyncLog');
-      if (location.protocol === 'https:') {
-        if (log) log.innerText = `Blocked by HTTPS Mixed Content (${ip}) — use Pair BLE or Open AP UI.`;
-        if (force) showToast('HTTPS blocks HTTP to ESP32 — use BLE or Open AP UI', true);
-        return;
-      }
-      if (log) log.innerText = `Syncing to http://${ip}/config ...`;
-
+      const ip = (document.getElementById('espIpInput')?.value || '192.168.4.1').trim();
+      if (!ip) return false;
       try {
-        const res = await fetch(`http://${ip}/config`, {
+        if (window.StudySenseNative && typeof window.StudySenseNative.bindStudyWifi === 'function') {
+          window.StudySenseNative.bindStudyWifi();
+        }
+        const url = isSwitchOnly ? `http://${ip}/config?profileIdx=${slot}` : `http://${ip}/config?profileIdx=${slot}`;
+        const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          headers: isSwitchOnly ? {} : { 'Content-Type': 'application/json' },
+          body: isSwitchOnly ? '' : JSON.stringify(payload)
         });
         if (res.ok) {
           const data = await res.json().catch(() => null);
-          espConnected = true;
-          espTransport = 'http';
-          if (log) log.innerText = `Synced with ESP32 (${ip})!`;
-          updateConnectionUI('http');
           if (data) applyLiveESP32State(data);
-          startPollingESP32(ip);
-        } else {
-          if (log) log.innerText = `ESP32 returned HTTP ${res.status}.`;
+          return true;
         }
-      } catch (err) {
-        if (location.protocol === 'https:') {
-          if (log) log.innerText = `Blocked by HTTPS Mixed Content or ESP32 unreachable (${ip}) — use Pair BLE or Open AP UI.`;
-          showToast('HTTPS blocks HTTP to ESP32 — use BLE or Open AP UI', true);
-        } else {
-          if (log) log.innerText = `Running in Local Mode (ESP32 at ${ip} not detected).`;
+      } catch (e) {}
+      return false;
+    }
+
+    async function deleteProfileOnESP32(slot) {
+      if (!espConnected) return false;
+      const safeSlot = clampInt(slot, 0, 2, 0);
+      if (espTransport === 'ble') {
+        await sendBLECommand(`DEL_PROF:${safeSlot}`);
+        return true;
+      }
+      if (espTransport !== 'http' || location.protocol === 'https:') return false;
+      const ip = (document.getElementById('espIpInput')?.value || '192.168.4.1').trim();
+      try {
+        const res = await fetch(`http://${ip}/profile/delete?profileIdx=${safeSlot}`, { method: 'POST' });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data) applyLiveESP32State(data);
+          return true;
         }
+      } catch (e) {}
+      return false;
+    }
+
+    async function syncToESP32(force = false) {
+      const ipInput = document.getElementById('espIpInput');
+      if (!ipInput) return;
+      const ip = ipInput.value.trim() || '192.168.4.1';
+      ipInput.value = ip;
+      const gateIp = document.getElementById('gateEspIpInput');
+      if (gateIp) gateIp.value = ip;
+      localStorage.setItem('studysense_esp_ip', ip);
+
+      if (!force && !espConnected) return;
+
+      if (espTransport === 'ble') {
+        await saveProfileToESP32(getActiveProfile(), false);
+        showToast('Synced active profile via BLE (1s buzzer)!');
+        return;
+      }
+
+      if (location.protocol === 'https:') {
+        showConnectGuidedSteps();
+        setGateLog(`Blocked by HTTPS Mixed Content (${ip}) — use Bluetooth or Open http://192.168.4.1.`);
+        if (force) showToast('HTTPS blocks HTTP to ESP32 — use Bluetooth or Open AP UI', true);
+        return;
+      }
+
+      await connectESP32FromGate(false, getActiveProfile());
+    }
+
+    async function connectESP32FromGate(silent = false, optionalProfileToSave = null) {
+      const gateIp = document.getElementById('gateEspIpInput');
+      const mainIp = document.getElementById('espIpInput');
+      const ip = ((gateIp?.value || mainIp?.value || '192.168.4.1')).trim() || '192.168.4.1';
+      if (gateIp) gateIp.value = ip;
+      if (mainIp) mainIp.value = ip;
+      localStorage.setItem('studysense_esp_ip', ip);
+
+      if (location.protocol === 'https:') {
+        if (!silent) {
+          showConnectGuidedSteps();
+          setGateLog('HTTPS website cannot fetch http://192.168.4.1 — use Bluetooth above or Open http://192.168.4.1.');
+          showToast('Use Bluetooth BLE or Open http://192.168.4.1 directly', true);
+        }
+        return false;
+      }
+
+      if (window.StudySenseNative && typeof window.StudySenseNative.bindStudyWifi === 'function') {
+        try { window.StudySenseNative.bindStudyWifi(); } catch (e) {}
+      }
+      if (!silent) setGateLog(`Connecting to http://${ip}/connect ...`);
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), silent ? 1500 : 2500);
+      try {
+        const res = optionalProfileToSave
+          ? await fetch(`http://${ip}/config`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(getPayloadObject(optionalProfileToSave)),
+              signal: controller.signal
+            })
+          : await fetch(`http://${ip}/connect`, { method: 'POST', signal: controller.signal });
+        clearTimeout(timeout);
+        if (!res.ok) {
+          if (!silent) setGateLog(`ESP32 returned HTTP ${res.status}`);
+          return false;
+        }
+        const data = await res.json();
+        const wasConnected = espConnected;
+        espConnected = true;
+        espTransport = 'http';
+        desktopDemoUnlocked = false;
+        clearInterval(gatePollInterval);
+        if (!wasConnected) _lastEspProfilesSig = '';
+        const gate = document.getElementById('deviceConnectModal');
+        if (gate) gate.classList.add('hidden');
+        updateConnectionUI('http');
+        applyLiveESP32State(data);
+        startPollingESP32(ip);
+        setGateLog(`Linked to ESP32 at ${ip}`);
+        if (!wasConnected) {
+          const count = Array.isArray(profiles) ? profiles.length : 0;
+          showToast(count > 0
+            ? `ESP32 connected (3x Blue flicker) — loaded ${count} profile${count > 1 ? 's' : ''}`
+            : 'ESP32 connected (3x Blue flicker) — create your first profile');
+        }
+        return true;
+      } catch (e) {
+        clearTimeout(timeout);
+        if (!silent) {
+          setGateLog(`Could not reach ${ip}. Check Wi-Fi "StudyMonitor" (pw: study1234) or use Bluetooth.`);
+          showToast(`ESP32 at ${ip} unreachable`, true);
+        }
+        return false;
       }
     }
 
     function applyLiveESP32State(data) {
       if (!data || typeof data !== 'object') return;
+
+      if (Array.isArray(data.profiles) || Array.isArray(data.items)) {
+        applyESP32ProfilesPayload(data);
+      }
 
       if (typeof data.autoMode === 'boolean' && data.autoMode !== autoMode) {
         autoMode = data.autoMode;
@@ -2086,42 +2569,14 @@
     }
 
     async function pollESP32Status(silent = false) {
-      if (location.protocol === 'https:') {
-        if (!silent) showToast('HTTPS blocks HTTP to ESP32 — use BLE or Open AP UI', true);
-        return;
-      }
-      const ipInput = document.getElementById('espIpInput');
-      if (!ipInput) return;
-      const ip = ipInput.value.trim();
-      if (!ip) return;
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1800);
-      try {
-        const res = await fetch(`http://${ip}/status`, { signal: controller.signal });
-        clearTimeout(timeout);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!espConnected) {
-          espConnected = true;
-          espTransport = 'http';
-          updateConnectionUI('http');
-          const log = document.getElementById('espSyncLog');
-          if (log) log.innerText = `Connected to ESP32 (${ip})`;
-          startPollingESP32(ip);
-        }
-        applyLiveESP32State(data);
-      } catch (e) {
-        clearTimeout(timeout);
-        if (!silent) showToast(`ESP32 at ${ip} unreachable`, true);
-      }
+      return connectESP32FromGate(silent);
     }
 
     function startPollingESP32(ip) {
       clearInterval(espPollInterval);
       if (location.protocol === 'https:') return;
       espPollInterval = setInterval(async () => {
-        if (!espConnected) return;
+        if (!espConnected || espTransport !== 'http') return;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 1400);
         try {
@@ -2137,62 +2592,130 @@
     }
 
     async function sendBLECommand(cmd) {
+      if (window.StudySenseNative && typeof window.StudySenseNative.bleWrite === 'function' && window.StudySenseNative.isBleConnected?.()) {
+        try { window.StudySenseNative.bleWrite(String(cmd)); } catch (e) {}
+        return;
+      }
+      if (window.StudySenseNativeBLE && typeof window.StudySenseNativeBLE.write === 'function' && window.StudySenseNativeBLE.connected) {
+        try { window.StudySenseNativeBLE.write(String(cmd)); } catch (e) {}
+        return;
+      }
       if (!bleCommandChar) return;
       try {
-        await bleCommandChar.writeValue(new TextEncoder().encode(cmd));
+        await bleCommandChar.writeValue(new TextEncoder().encode(String(cmd)));
       } catch (e) {}
     }
 
+    function onBleSessionEstablished(deviceName) {
+      espConnected = true;
+      espTransport = 'ble';
+      desktopDemoUnlocked = false;
+      clearInterval(gatePollInterval);
+      _lastEspProfilesSig = '';
+      const gate = document.getElementById('deviceConnectModal');
+      if (gate) gate.classList.add('hidden');
+      updateConnectionUI('ble');
+      setGateLog(`Paired via BLE to ${deviceName || 'StudyMonitor'}`);
+      showToast('Bluetooth linked to StudyMonitor (Blue LED flickered 3x)!');
+    }
+
+    window._onNativeBleState = function(state, detail) {
+      if (state === 'scanning' || state === 'connecting') {
+        setGateLog(detail || 'Scanning for Bluetooth StudyMonitor...');
+      } else if (state === 'connected') {
+        onBleSessionEstablished(detail || 'StudyMonitor');
+      } else if (state === 'disconnected') {
+        disconnectESP32(true);
+      } else if (state === 'error') {
+        setGateLog(`Bluetooth error: ${detail || 'connection failed'}`);
+        showToast(detail || 'Bluetooth connection failed', true);
+      }
+    };
+
+    window._onNativeBleStatus = function(rawStr) {
+      const parsed = parseBLETelemetry(rawStr);
+      if (parsed) applyLiveESP32State(parsed);
+    };
+
+    window._onNativeBleProfiles = function(rawJson) {
+      try {
+        const obj = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+        if (obj) applyESP32ProfilesPayload(obj);
+      } catch (e) {}
+    };
+
     async function connectBLE() {
-      const log = document.getElementById('espSyncLog');
+      showConnectGuidedSteps();
+      // 1. Native Android BLE GATT Bridge
+      if (window.StudySenseNative && typeof window.StudySenseNative.isBleSupported === 'function' && window.StudySenseNative.isBleSupported()) {
+        setGateLog('Scanning via Android Bluetooth GATT for StudyMonitor...');
+        window.StudySenseNative.bleConnect();
+        return;
+      }
+      // 2. Native iOS CoreBluetooth Bridge
+      if (window.StudySenseNativeBLE && typeof window.StudySenseNativeBLE.connect === 'function') {
+        setGateLog('Scanning via iOS CoreBluetooth for StudyMonitor...');
+        window.StudySenseNativeBLE.connect();
+        return;
+      }
+      // 3. Standard Web Bluetooth (Desktop & Android Chrome)
       if (!navigator.bluetooth) {
-        showToast('Use Wi-Fi Sync HTTP (192.168.4.1) on iOS/this browser', true);
-        if (log) log.innerText = 'Web Bluetooth unavailable in this webview; use Wi-Fi SoftAP 192.168.4.1.';
+        setGateLog('Web Bluetooth unsupported in this browser — use Wi-Fi 192.168.4.1 or Chrome/Mobile App.');
+        showToast('Use Chrome Bluetooth or Wi-Fi 192.168.4.1', true);
         return;
       }
       try {
-        if (log) log.innerText = 'Scanning for BLE device StudyMonitor...';
+        setGateLog('Scanning for BLE device StudyMonitor...');
         bleDevice = await navigator.bluetooth.requestDevice({
           filters: [{ namePrefix: 'Study' }],
-          optionalServices: ['4fafc201-1fb5-459e-8fcc-c5c9c331914b']
+          optionalServices: [BLE_SERVICE_UUID]
         });
         if (typeof bleDevice.addEventListener === 'function') {
-          bleDevice.addEventListener('gattserverdisconnected', () => disconnectESP32());
+          bleDevice.addEventListener('gattserverdisconnected', () => disconnectESP32(true));
         }
         const server = await bleDevice.gatt.connect();
-        const service = await server.getPrimaryService('4fafc201-1fb5-459e-8fcc-c5c9c331914b');
-        const statusChar = await service.getCharacteristic('beb5483e-36e1-4688-b7f5-ea07361b26a8');
-        bleCommandChar = await service.getCharacteristic('82896244-0853-4e43-996c-850c5a6c7b21');
+        const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+        const statusChar = await service.getCharacteristic(BLE_STATUS_UUID);
+        bleCommandChar = await service.getCharacteristic(BLE_CMD_UUID);
+        try {
+          bleProfilesChar = await service.getCharacteristic(BLE_PROFILES_UUID);
+        } catch (e) {
+          bleProfilesChar = null;
+        }
+
+        onBleSessionEstablished(bleDevice.name || 'StudyMonitor');
+
+        if (bleProfilesChar) {
+          try {
+            const pVal = await bleProfilesChar.readValue();
+            window._onNativeBleProfiles(new TextDecoder().decode(pVal));
+            await bleProfilesChar.startNotifications();
+            bleProfilesChar.addEventListener('characteristicvaluechanged', (ev) => {
+              window._onNativeBleProfiles(new TextDecoder().decode(ev.target.value));
+            });
+          } catch (e) {}
+        }
 
         try {
           const initialVal = await statusChar.readValue();
-          const initialRaw = new TextDecoder().decode(initialVal);
-          const initialParsed = parseBLETelemetry(initialRaw);
-          if (initialParsed) applyLiveESP32State(initialParsed);
+          window._onNativeBleStatus(new TextDecoder().decode(initialVal));
         } catch (e) {}
 
         await statusChar.startNotifications();
         statusChar.addEventListener('characteristicvaluechanged', (ev) => {
-          try {
-            const raw = new TextDecoder().decode(ev.target.value);
-            const parsed = parseBLETelemetry(raw);
-            if (parsed) applyLiveESP32State(parsed);
-          } catch (e) {}
+          window._onNativeBleStatus(new TextDecoder().decode(ev.target.value));
         });
 
-        espConnected = true;
-        espTransport = 'ble';
-        updateConnectionUI('ble');
-        if (log) log.innerText = `Paired via BLE to ${bleDevice.name || 'StudyMonitor'}`;
-        showToast('Paired with StudyMonitor via BLE!');
+        await sendBLECommand('REQ_SYNC');
       } catch (err) {
-        if (log) log.innerText = `BLE cancelled or failed: ${err.message}`;
+        setGateLog(`BLE cancelled or failed: ${err.message}`);
       }
     }
 
     function sendTimerActionToESP32(action) {
+      if (!espConnected) return;
       sendBLECommand(action.toUpperCase());
-      if (!espConnected || espTransport !== 'http' || location.protocol === 'https:') return;
+      if (espTransport !== 'http' || location.protocol === 'https:') return;
       const ip = document.getElementById('espIpInput').value.trim();
       if (!ip) return;
       fetch(`http://${ip}/timer`, {
@@ -2203,20 +2726,37 @@
     }
 
     function connectESP32() {
-      syncToESP32(true);
+      connectESP32FromGate(false);
     }
 
-    function disconnectESP32() {
+    function disconnectESP32(fromRemote = false) {
+      const wasHttp = espTransport === 'http';
+      const ip = (document.getElementById('espIpInput')?.value || '192.168.4.1').trim();
+      if (!fromRemote && wasHttp && location.protocol !== 'https:' && ip) {
+        fetch(`http://${ip}/disconnect`, { method: 'POST' }).catch(() => {});
+      }
+      if (!fromRemote) {
+        if (window.StudySenseNative && typeof window.StudySenseNative.bleDisconnect === 'function') {
+          try { window.StudySenseNative.bleDisconnect(); } catch (e) {}
+        }
+        if (window.StudySenseNativeBLE && typeof window.StudySenseNativeBLE.disconnect === 'function') {
+          try { window.StudySenseNativeBLE.disconnect(); } catch (e) {}
+        }
+      }
+      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
+        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
+      }
       espConnected = false;
       espTransport = 'none';
+      desktopDemoUnlocked = false;
       clearInterval(espPollInterval);
       if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
         bleDevice.gatt.disconnect();
       }
       bleCommandChar = null;
-      updateConnectionUI('local');
-      document.getElementById('espSyncLog').innerText = "Status: Running in Simulator Mode.";
-      runSimulator();
+      bleProfilesChar = null;
+      setGateLog('Disconnected from StudyMonitor. Connect to load profiles.');
+      renderUnconnectedDashboard();
     }
 
     // --- 10. CLOUD PERSISTENCE ---
@@ -2227,6 +2767,9 @@
     }
 
     async function syncToCloud(silent = false) {
+      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
+        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
+      }
       const cloudIdInput = document.getElementById('cloudSyncIdInput');
       const inputId = (cloudIdInput?.value || '').trim();
       if (inputId && !isValidCloudId(inputId)) {
@@ -2268,6 +2811,9 @@
     }
 
     async function restoreFromCloud(customUserId) {
+      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
+        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
+      }
       const syncId = (
         (typeof customUserId === 'string' ? customUserId : '') ||
         document.getElementById('cloudSyncIdInput')?.value ||
@@ -2320,6 +2866,9 @@
 
         loadProfileIntoApp(getActiveProfile());
         renderProfilesGrid();
+        if (espConnected && getActiveProfile()) {
+          await saveProfileToESP32(getActiveProfile(), false);
+        }
         const statusEl = document.getElementById('cloudSyncStatus');
         if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-arrow-down text-emerald-400 mr-1"></i> Restored from Cloud';
         showToast('Profiles restored from cloud!');
@@ -2343,6 +2892,9 @@
     }
 
     async function checkAppUpdates() {
+      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
+        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
+      }
       const versionEl = document.getElementById('appVersionText');
       if (window.StudySenseNative && typeof window.StudySenseNative.checkForUpdates === 'function') {
         showToast('Checking native app updates...');

@@ -64,15 +64,25 @@ Preferences prefs;
 // BLE UUIDs
 #define BLE_SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 #define BLE_CHAR_STATUS_UUID    "beb5483e-36e1-4688-b7f5-ea07361b26a8" // Read & Notify
-#define BLE_CHAR_COMMAND_UUID   "82896244-0853-4e43-996c-850c5a6c7b21" // Write Commands
+#define BLE_CHAR_COMMAND_UUID   "82896244-0853-4e43-996c-850c5a6c7b21" // Write Commands & Profile JSON
+#define BLE_CHAR_PROFILES_UUID  "f3b6a910-4c72-4d38-b5e1-98a42c1d0f3a" // Read & Notify Stored Profiles
 
 BLEServer* pServer = nullptr;
 BLECharacteristic* pStatusChar = nullptr;
 BLECharacteristic* pCommandChar = nullptr;
+BLECharacteristic* pProfilesChar = nullptr;
 bool bleClientConnected = false;
+bool appConnected = false;
+unsigned long lastHttpActivityMs = 0;
+constexpr unsigned long HTTP_SESSION_TIMEOUT_MS = 15000;
+
+uint8_t blueFlickerEdges = 0;
+unsigned long blueFlickerLastMs = 0;
+bool blueFlickerState = true;
 
 // ======================= 3. USER PROFILE STRUCTURE ========================
 struct UserProfile {
+  bool configured;          // True once a real student profile is saved
   String name;
   uint16_t studyMins;       // Study duration (minutes)
   uint16_t breakMins;       // Break duration (minutes)
@@ -85,9 +95,9 @@ struct UserProfile {
 };
 
 UserProfile profiles[3] = {
-  {"Student", 25, 5, 30, 85, true, true, true, 0},
-  {"Profile 2", 25, 5, 30, 85, true, true, true, 0},
-  {"Profile 3", 25, 5, 30, 85, true, true, true, 0}
+  {false, "Student", 25, 5, 30, 85, true, true, true, 0},
+  {false, "Profile 2", 25, 5, 30, 85, true, true, true, 0},
+  {false, "Profile 3", 25, 5, 30, 85, true, true, true, 0}
 };
 
 uint8_t activeProfileIdx = 0; // 0, 1, or 2
@@ -174,6 +184,9 @@ struct BuzzerJob {
 
 // Forward Declarations
 void triggerBuzzer(uint8_t beeps, uint16_t onMs, uint16_t offMs);
+void triggerConfirmBuzzerMs(uint16_t durationMs = 1050);
+void triggerBlueFlicker3x();
+void markDeviceConnected(const char* source);
 void updateBuzzerEngine();
 void handleShortButtonPress();
 void handleLongButtonPress();
@@ -186,7 +199,11 @@ void setupWebServer();
 void sendCorsHeaders();
 float readUltrasonicCm();
 const char* getStateString(SessionState s);
+uint8_t countConfiguredProfiles();
 void publishBleStatus(bool notifyClient);
+void publishBleProfiles(bool notifyClient);
+int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr);
+bool deleteProfileSlot(uint8_t idx);
 void clearSensorAlerts();
 bool isLegacyDummyName(const String& n);
 bool isDefaultSlotName(uint8_t idx, const String& n);
@@ -194,6 +211,33 @@ String truncateUtf8(const String& s, size_t maxBytes);
 uint8_t stepButtonDebouncer(ButtonDebouncer& b, bool rawReading, unsigned long now);
 
 // ======================= 5. BLE SERVER & COMMAND CALLBACKS =================
+uint8_t countConfiguredProfiles() {
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < 3; i++) {
+    if (profiles[i].configured) count++;
+  }
+  return count;
+}
+
+void triggerBlueFlicker3x() {
+  blueFlickerEdges = 7; // 3 full OFF->ON->OFF cycles before resuming steady state
+  blueFlickerState = false;
+  blueFlickerLastMs = millis();
+  digitalWrite(PIN_LED_GREEN, LOW);
+  digitalWrite(PIN_LED_RED, LOW);
+  digitalWrite(PIN_LED_BLUE, LOW);
+}
+
+void markDeviceConnected(const char* source) {
+  lastHttpActivityMs = millis();
+  if (!appConnected) {
+    appConnected = true;
+    triggerBlueFlicker3x();
+    bleNotifyPending = true;
+    Serial.printf("[CONN] Established via %s -> 3x Blue LED flicker\n", source);
+  }
+}
+
 void publishBleStatus(bool notifyClient) {
   if (!pStatusChar) return;
   StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
@@ -206,8 +250,10 @@ void publishBleStatus(bool notifyClient) {
   doc["m"] = (currentState == STATE_BREAK || isBreakSession) ? "break" : "study";
   doc["r"] = (currentState == STATE_STUDY || currentState == STATE_BREAK) ? 1 : 0;
   doc["am"] = isAutoMode ? 1 : 0;
+  doc["c"] = appConnected ? 1 : 0;
+  doc["pc"] = countConfiguredProfiles();
 
-  char buf[160];
+  char buf[220];
   size_t len = serializeJson(doc, buf, sizeof(buf));
   pStatusChar->setValue((uint8_t*)buf, len);
   if (notifyClient && bleClientConnected) {
@@ -216,14 +262,49 @@ void publishBleStatus(bool notifyClient) {
   }
 }
 
+void publishBleProfiles(bool notifyClient) {
+  if (!pProfilesChar) return;
+  StaticJsonDocument<768> doc;
+  doc["active"] = activeProfileIdx;
+  doc["count"] = countConfiguredProfiles();
+  doc["c"] = appConnected ? 1 : 0;
+  JsonArray arr = doc.createNestedArray("items");
+  for (uint8_t i = 0; i < 3; i++) {
+    if (!profiles[i].configured) continue;
+    JsonObject obj = arr.createNestedObject();
+    obj["i"] = i;
+    obj["n"] = profiles[i].name;
+    obj["s"] = profiles[i].studyMins;
+    obj["b"] = profiles[i].breakMins;
+    obj["cm"] = profiles[i].minPostureCm;
+    obj["pa"] = profiles[i].postureAlertEnabled ? 1 : 0;
+    obj["bz"] = profiles[i].buzzerEnabled ? 1 : 0;
+    obj["ld"] = profiles[i].ledEnabled ? 1 : 0;
+    obj["st"] = profiles[i].studiedSecsToday / 60;
+  }
+  char buf[512];
+  size_t len = serializeJson(doc, buf, sizeof(buf));
+  pProfilesChar->setValue((uint8_t*)buf, len);
+  if (notifyClient && bleClientConnected) {
+    pProfilesChar->notify();
+  }
+}
+
 class ServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer* pServer) override {
     bleClientConnected = true;
-    bleNotifyPending = true;
+    markDeviceConnected("BLE");
+    publishBleProfiles(false);
     Serial.println("[BLE] Client Connected");
   }
   void onDisconnect(BLEServer* pServer) override {
     bleClientConnected = false;
+    bool httpInactive = (lastHttpActivityMs == 0 || (millis() - lastHttpActivityMs > HTTP_SESSION_TIMEOUT_MS));
+    if (WiFi.softAPgetStationNum() == 0 && httpInactive) {
+      appConnected = false;
+      clearSensorAlerts();
+      setTimerForState(STATE_IDLE);
+    }
     Serial.println("[BLE] Client Disconnected -> Restarting Advertising");
     BLEDevice::startAdvertising();
   }
@@ -231,14 +312,51 @@ class ServerCallbacks : public BLEServerCallbacks {
 
 class CommandCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* pChar) override {
-    String rx = pChar->getValue();
-    if (rx.length() == 0) return;
-    rx.trim();
-    rx.toUpperCase();
-    Serial.print("[BLE RX]: ");
-    Serial.println(rx);
+    String raw = pChar->getValue();
+    raw.trim();
+    if (raw.length() == 0) return;
 
-    if (rx == "STUDY") {
+    markDeviceConnected("BLE_WRITE");
+    Serial.print("[BLE RX]: ");
+    Serial.println(raw);
+
+    // Handle JSON profile create/edit/save (preserve exact case of studentName)
+    if (raw.startsWith("{") || raw.startsWith("CFG:{")) {
+      String jsonPart = raw.startsWith("CFG:") ? raw.substring(4) : raw;
+      StaticJsonDocument<512> doc;
+      DeserializationError err = deserializeJson(doc, jsonPart);
+      if (!err && doc.is<JsonObject>()) {
+        int explicitIdx = -1;
+        if (doc.containsKey("profileIdx") && doc["profileIdx"].is<int>()) {
+          int v = doc["profileIdx"].as<int>();
+          if (v >= 0 && v < 3) explicitIdx = v;
+        }
+        String errMsg;
+        if (applyConfigJson(doc.as<JsonObject>(), explicitIdx, errMsg) >= 0) {
+          publishBleProfiles(true);
+          bleNotifyPending = true;
+        }
+      }
+      return;
+    }
+
+    String rx = raw;
+    rx.toUpperCase();
+
+    if (rx == "REQ_SYNC") {
+      publishBleProfiles(true);
+      bleNotifyPending = true;
+      return;
+    } else if (rx.startsWith("DEL_PROF:")) {
+      int colon = rx.indexOf(':');
+      String idxStr = rx.substring(colon + 1);
+      idxStr.trim();
+      if (idxStr.length() == 1 && idxStr[0] >= '0' && idxStr[0] <= '2') {
+        if (deleteProfileSlot((uint8_t)(idxStr[0] - '0'))) {
+          publishBleProfiles(true);
+        }
+      }
+    } else if (rx == "STUDY") {
       if (isAutoMode) {
         manualOverrideActive = false;
         manualBuzzerOn = false;
@@ -325,6 +443,32 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
       clearSensorAlerts();
       saveSystemStateToPrefs();
       triggerBuzzer(1, 100, 80);
+    } else if (rx.startsWith("MANUAL:")) {
+      String target = rx.substring(7);
+      target.trim();
+      target.toLowerCase();
+      if (target == "green" || target == "blue" || target == "red" || target == "buzzer") {
+        isAutoMode = false;
+        userPausedInAuto = false;
+        clearSensorAlerts();
+        if (!manualOverrideActive) {
+          bool g, b, r;
+          updateLEDs(g, b, r);
+          manualLedGreen = g;
+          manualLedBlue = b;
+          manualLedRed = r;
+          manualOverrideActive = true;
+        }
+        if (target == "green") manualLedGreen = !manualLedGreen;
+        else if (target == "blue") manualLedBlue = !manualLedBlue;
+        else if (target == "red") manualLedRed = !manualLedRed;
+        else if (target == "buzzer") {
+          manualBuzzerOn = !manualBuzzerOn;
+          buzzer.beepsRemaining = 0;
+          if (!manualBuzzerOn) digitalWrite(PIN_BUZZER, LOW);
+        }
+        saveSystemStateToPrefs();
+      }
     } else if (rx.startsWith("SET_PROF:") || rx.startsWith("PROFILE:")) {
       int colon = rx.indexOf(':');
       String idxStr = rx.substring(colon + 1);
@@ -339,7 +483,8 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
         clearSensorAlerts();
         setTimerForState(STATE_IDLE);
         saveSystemStateToPrefs();
-        triggerBuzzer(2, 60, 60);
+        publishBleProfiles(true);
+        triggerConfirmBuzzerMs(1050);
       }
     }
     bleNotifyPending = true;
@@ -347,6 +492,16 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
 };
 
 // ======================= 6. BUZZER DRIVER =================================
+void triggerConfirmBuzzerMs(uint16_t durationMs) {
+  if (!isAutoMode && manualOverrideActive && manualBuzzerOn) return;
+  buzzer.beepsRemaining = 1;
+  buzzer.onDurationMs = durationMs;
+  buzzer.offDurationMs = 50;
+  buzzer.pinCurrentlyHigh = true;
+  buzzer.lastToggleMs = millis();
+  digitalWrite(PIN_BUZZER, HIGH);
+}
+
 void triggerBuzzer(uint8_t beeps, uint16_t onMs, uint16_t offMs) {
   if (!profiles[activeProfileIdx].buzzerEnabled) return;
   if (!isAutoMode && manualOverrideActive && manualBuzzerOn) return;
@@ -569,6 +724,14 @@ void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed) {
   outBlue  = false;
   outRed   = false;
 
+  if (blueFlickerEdges > 0) {
+    outBlue = blueFlickerState;
+    digitalWrite(PIN_LED_GREEN, LOW);
+    digitalWrite(PIN_LED_BLUE,  outBlue ? HIGH : LOW);
+    digitalWrite(PIN_LED_RED,   LOW);
+    return;
+  }
+
   if (!profiles[activeProfileIdx].ledEnabled && !manualOverrideActive) {
     digitalWrite(PIN_LED_GREEN, LOW);
     digitalWrite(PIN_LED_BLUE,  LOW);
@@ -660,7 +823,8 @@ String truncateUtf8(const String& s, size_t maxBytes) {
 }
 
 bool profilesEqual(const UserProfile& a, const UserProfile& b) {
-  return a.name == b.name &&
+  return a.configured == b.configured &&
+         a.name == b.name &&
          a.studyMins == b.studyMins &&
          a.breakMins == b.breakMins &&
          a.minPostureCm == b.minPostureCm &&
@@ -681,6 +845,7 @@ void saveProfileToPrefs(uint8_t idx) {
   const UserProfile& cur = profiles[idx];
   const UserProfile& prev = cachedSavedProfiles[idx];
 
+  if (!prefsCacheInitialized || cur.configured != prev.configured)                  prefs.putBool((prefix + "cfg").c_str(), cur.configured);
   if (!prefsCacheInitialized || cur.name != prev.name)                              prefs.putString((prefix + "name").c_str(), cur.name);
   if (!prefsCacheInitialized || cur.studyMins != prev.studyMins)                    prefs.putUShort((prefix + "studyM").c_str(), cur.studyMins);
   if (!prefsCacheInitialized || cur.breakMins != prev.breakMins)                    prefs.putUShort((prefix + "breakM").c_str(), cur.breakMins);
@@ -704,10 +869,17 @@ void loadAllProfilesFromPrefs() {
     String prefix = "p" + String(i) + "_";
     String defName = (i == 0) ? "Student" : ("Profile " + String(i + 1));
     String savedName = prefs.getString((prefix + "name").c_str(), defName);
-    if (savedName.length() == 0 || isLegacyDummyName(savedName)) {
+    bool wasLegacyDummy = (savedName.length() == 0 || isLegacyDummyName(savedName));
+    if (wasLegacyDummy) {
       savedName = defName;
       prefs.putString((prefix + "name").c_str(), defName);
+      prefs.putBool((prefix + "cfg").c_str(), false);
     }
+    bool hasCustomDefault = !wasLegacyDummy && !isDefaultSlotName(i, savedName);
+    bool cfg = prefs.getBool((prefix + "cfg").c_str(), hasCustomDefault);
+    if (wasLegacyDummy) cfg = false;
+
+    profiles[i].configured = cfg;
     profiles[i].name = savedName;
     profiles[i].studyMins = constrain(prefs.getUShort((prefix + "studyM").c_str(), 25), 1, 180);
     profiles[i].breakMins = constrain(prefs.getUShort((prefix + "breakM").c_str(), 5), 1, 60);
@@ -723,6 +895,115 @@ void loadAllProfilesFromPrefs() {
   cachedActiveIdx = activeProfileIdx;
   cachedAutoMode = isAutoMode;
   prefsCacheInitialized = true;
+}
+
+int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
+  if (explicitIdx < 0 && doc.containsKey("profileIdx") && doc["profileIdx"].is<int>()) {
+    int v = doc["profileIdx"].as<int>();
+    if (v >= 0 && v < 3) explicitIdx = v;
+  }
+  uint8_t targetIdx = (explicitIdx >= 0 && explicitIdx < 3) ? (uint8_t)explicitIdx : activeProfileIdx;
+  bool hasExplicitIdx = (explicitIdx >= 0 && explicitIdx < 3);
+
+  String incomingName = "";
+  if (doc.containsKey("studentName")) {
+    if (!doc["studentName"].is<const char*>()) {
+      outErr = "Invalid studentName";
+      return -1;
+    }
+    incomingName = String(doc["studentName"].as<const char*>());
+    incomingName.trim();
+    incomingName = truncateUtf8(incomingName, 32);
+    if (incomingName.length() > 0 && isLegacyDummyName(incomingName)) {
+      outErr = "Legacy placeholder name rejected";
+      return -1;
+    }
+  }
+
+  if ((doc.containsKey("studyDurationMins") && !doc["studyDurationMins"].is<int>()) ||
+      (doc.containsKey("breakDurationMins") && !doc["breakDurationMins"].is<int>()) ||
+      (doc.containsKey("minPostureDistCm")  && !doc["minPostureDistCm"].is<int>())) {
+    outErr = "Invalid numeric config value";
+    return -1;
+  }
+  if ((doc.containsKey("postureAlertEnabled") && !doc["postureAlertEnabled"].is<bool>()) ||
+      (doc.containsKey("buzzerEnabled")       && !doc["buzzerEnabled"].is<bool>()) ||
+      (doc.containsKey("ledEnabled")          && !doc["ledEnabled"].is<bool>())) {
+    outErr = "Invalid boolean config value";
+    return -1;
+  }
+
+  if (incomingName.length() > 0) {
+    if (!hasExplicitIdx) {
+      int matchIdx = -1;
+      for (uint8_t i = 0; i < 3; i++) {
+        if (profiles[i].configured && profiles[i].name.equalsIgnoreCase(incomingName)) {
+          matchIdx = i;
+          break;
+        }
+      }
+      if (matchIdx != -1) {
+        targetIdx = (uint8_t)matchIdx;
+      } else if (profiles[targetIdx].configured) {
+        for (uint8_t i = 0; i < 3; i++) {
+          if (!profiles[i].configured) {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+    }
+    if (!profiles[targetIdx].configured || !profiles[targetIdx].name.equalsIgnoreCase(incomingName)) {
+      if (!profiles[targetIdx].name.equalsIgnoreCase(incomingName)) {
+        profiles[targetIdx].studiedSecsToday = 0;
+      }
+    }
+    profiles[targetIdx].name = incomingName;
+  }
+
+  activeProfileIdx = targetIdx;
+  UserProfile& target = profiles[activeProfileIdx];
+  target.configured = true;
+  if (doc.containsKey("studyDurationMins"))   target.studyMins           = constrain(doc["studyDurationMins"].as<int>(), 1, 180);
+  if (doc.containsKey("breakDurationMins"))   target.breakMins           = constrain(doc["breakDurationMins"].as<int>(), 1, 60);
+  if (doc.containsKey("minPostureDistCm"))    target.minPostureCm        = constrain(doc["minPostureDistCm"].as<int>(), 10, 80);
+  if (doc.containsKey("postureAlertEnabled")) target.postureAlertEnabled = doc["postureAlertEnabled"].as<bool>();
+  if (doc.containsKey("buzzerEnabled"))       target.buzzerEnabled       = doc["buzzerEnabled"].as<bool>();
+  if (doc.containsKey("ledEnabled"))          target.ledEnabled          = doc["ledEnabled"].as<bool>();
+
+  saveProfileToPrefs(activeProfileIdx);
+  saveSystemStateToPrefs();
+  if (currentState == STATE_IDLE) {
+    if (isBreakSession) {
+      totalSessionSeconds = target.breakMins * 60UL;
+      remainingSeconds = totalSessionSeconds;
+    } else {
+      setTimerForState(STATE_IDLE);
+    }
+  }
+  triggerConfirmBuzzerMs(1050);
+  return activeProfileIdx;
+}
+
+bool deleteProfileSlot(uint8_t idx) {
+  if (idx >= 3) return false;
+  String defName = (idx == 0) ? "Student" : ("Profile " + String(idx + 1));
+  profiles[idx] = {false, defName, 25, 5, 30, 85, true, true, true, 0};
+  saveProfileToPrefs(idx);
+  if (activeProfileIdx == idx) {
+    activeProfileIdx = 0;
+    for (uint8_t i = 0; i < 3; i++) {
+      if (profiles[i].configured) {
+        activeProfileIdx = i;
+        break;
+      }
+    }
+  }
+  saveSystemStateToPrefs();
+  clearSensorAlerts();
+  setTimerForState(STATE_IDLE);
+  triggerConfirmBuzzerMs(1050);
+  return true;
 }
 
 void saveSystemStateToPrefs() {
@@ -765,6 +1046,9 @@ String buildStatusJson() {
                  : (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && activeP.buzzerEnabled);
 
   DynamicJsonDocument doc(sizeof(void*) > 4 ? 4096 : 2048);
+  uint8_t profCount = countConfiguredProfiles();
+  doc["appConnected"] = appConnected;
+  doc["profileCount"] = profCount;
   doc["activeProfile"] = activeProfileIdx;
   doc["autoMode"] = isAutoMode;
   doc["manualOverride"] = manualOverrideActive;
@@ -790,7 +1074,7 @@ String buildStatusJson() {
   doc["ledBlue"] = ledB;
   doc["ledRed"] = ledR;
   doc["buzzerActive"] = buzzNow;
-  doc["studentName"] = activeP.name;
+  doc["studentName"] = activeP.configured ? activeP.name : "";
   doc["studyDurationMins"] = activeP.studyMins;
   doc["breakDurationMins"] = activeP.breakMins;
   doc["minPostureDistCm"] = activeP.minPostureCm;
@@ -802,7 +1086,9 @@ String buildStatusJson() {
   JsonArray arr = doc.createNestedArray("profiles");
   for (int i = 0; i < 3; i++) {
     JsonObject obj = arr.createNestedObject();
-    obj["name"] = profiles[i].name;
+    obj["idx"] = i;
+    obj["configured"] = profiles[i].configured;
+    obj["name"] = profiles[i].configured ? profiles[i].name : "";
     obj["studyM"] = profiles[i].studyMins;
     obj["breakM"] = profiles[i].breakMins;
     obj["minCm"] = profiles[i].minPostureCm;
@@ -813,7 +1099,7 @@ String buildStatusJson() {
   }
 
   String json;
-  json.reserve(1152);
+  json.reserve(1280);
   serializeJson(doc, json);
   return json;
 }
@@ -860,8 +1146,27 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </head>
 <body>
   <div class="top-bar">
-    <div class="brand">StudySense</div>
+    <div class="brand">StudySense <span id="connPill" class="badge" style="margin-left:6px;background:rgba(16,185,129,0.15);color:var(--green);border-color:rgba(16,185,129,0.3)">CONNECTED</span></div>
     <div class="badge" id="modeBadge">MANUAL MODE</div>
+  </div>
+
+  <div class="card" id="profileBarCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span class="stat-label">Hardware NVS Profiles</span>
+      <button class="btn btn-sec" style="padding:5px 10px;font-size:0.75rem;" onclick="openProfForm()">+ Add Profile</button>
+    </div>
+    <div id="profList" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+    <div id="profForm" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+      <input id="pName" placeholder="Student Name" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;margin-bottom:6px;">
+      <div class="grid-2" style="margin-bottom:8px;">
+        <input id="pStudy" type="number" min="1" max="180" value="25" placeholder="Study (min)" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;">
+        <input id="pBreak" type="number" min="1" max="60" value="5" placeholder="Break (min)" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;">
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="saveProf()">Save to ESP32</button>
+        <button class="btn btn-sec" onclick="document.getElementById('profForm').style.display='none'">Cancel</button>
+      </div>
+    </div>
   </div>
 
   <div class="alarm-banner" id="alarmBox">
@@ -872,7 +1177,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <div class="card timer-wrap">
     <div class="state-pill" id="stateLabel">STANDBY</div>
     <div class="timer-digits" id="timerDisplay">25:00</div>
-    <div style="font-size:0.8rem;color:var(--muted)" id="studentLabel">Active: Student</div>
+    <div style="font-size:0.8rem;color:var(--muted)" id="studentLabel">Waiting for Profile...</div>
     <div class="btn-row">
       <button class="btn btn-primary" id="mainBtn" onclick="sendCmd('startPause')">Start / Pause</button>
       <button class="btn btn-sec" onclick="sendCmd('toggleMode')">Toggle Mode</button>
@@ -908,7 +1213,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   </div>
 
   <script>
+    let autoPrompted = false;
     function fmt(s){const m=Math.floor(s/60),sc=s%60;return String(m).padStart(2,'0')+':'+String(sc).padStart(2,'0');}
+    function openProfForm(){document.getElementById('profForm').style.display='block';}
+    async function saveProf(){
+      const name=document.getElementById('pName').value.trim();
+      if(!name) return alert('Enter a profile name');
+      const study=parseInt(document.getElementById('pStudy').value,10)||25;
+      const brk=parseInt(document.getElementById('pBreak').value,10)||5;
+      await fetch('/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({studentName:name,studyDurationMins:study,breakDurationMins:brk})});
+      document.getElementById('profForm').style.display='none';
+      document.getElementById('pName').value='';
+      update();
+    }
+    async function switchProf(idx){await fetch('/config?profileIdx='+idx,{method:'POST'});update();}
     async function update(){
       try{
         const r=await fetch('/api/status');
@@ -916,7 +1234,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         document.getElementById('timerDisplay').innerText=fmt(d.remainingSecs);
         document.getElementById('stateLabel').innerText=d.stateStr;
         document.getElementById('modeBadge').innerText=d.autoMode?'AUTO MODE':'MANUAL MODE';
-        document.getElementById('studentLabel').innerText='Active: '+d.studentName;
+        document.getElementById('studentLabel').innerText=d.studentName?('Active: '+d.studentName):'No Profile Selected';
+        const list=document.getElementById('profList');
+        const configured=(d.profiles||[]).filter(p=>p.configured);
+        list.innerHTML=configured.length?configured.map(p=>`<button class="btn ${p.idx===d.activeProfile?'btn-primary':'btn-sec'}" style="padding:6px 10px;font-size:0.75rem;" onclick="switchProf(${p.idx})">${p.name}</button>`).join(''):'<span style="font-size:0.75rem;color:var(--amber)">No profile stored yet — create one below</span>';
+        if(!configured.length && !autoPrompted){autoPrompted=true;openProfForm();}
         document.getElementById('distVal').innerText=d.distanceCm.toFixed(1)+' cm';
         document.getElementById('pirVal').innerText=d.studentPresent?(d.pirMotion?'Moving':'Present'):'Away';
         document.getElementById('pirVal').style.color=d.studentPresent?'var(--green)':'var(--amber)';
@@ -978,21 +1300,50 @@ void setupWebServer() {
     server.send_P(200, "text/html", INDEX_HTML);
   });
 
+  server.on("/connect", HTTP_OPTIONS, handleOptions);
+  server.on("/connect", HTTP_POST, []() {
+    sendCorsHeaders();
+    markDeviceConnected("HTTP_CONNECT");
+    publishBleProfiles(bleClientConnected);
+    server.send(200, "application/json", buildStatusJson());
+  });
+  server.on("/connect", HTTP_GET, []() {
+    sendCorsHeaders();
+    markDeviceConnected("HTTP_CONNECT");
+    publishBleProfiles(bleClientConnected);
+    server.send(200, "application/json", buildStatusJson());
+  });
+
+  server.on("/disconnect", HTTP_OPTIONS, handleOptions);
+  server.on("/disconnect", HTTP_POST, []() {
+    sendCorsHeaders();
+    appConnected = false;
+    bleClientConnected = false;
+    lastHttpActivityMs = 0;
+    clearSensorAlerts();
+    setTimerForState(STATE_IDLE);
+    bleNotifyPending = true;
+    server.send(200, "application/json", buildStatusJson());
+  });
+
   server.on("/api/status", HTTP_OPTIONS, handleOptions);
   server.on("/api/status", HTTP_GET, []() {
     sendCorsHeaders();
+    markDeviceConnected("HTTP");
     server.send(200, "application/json", buildStatusJson());
   });
 
   server.on("/status", HTTP_OPTIONS, handleOptions);
   server.on("/status", HTTP_GET, []() {
     sendCorsHeaders();
+    markDeviceConnected("HTTP");
     server.send(200, "application/json", buildStatusJson());
   });
 
   server.on("/api/cmd", HTTP_OPTIONS, handleOptions);
   server.on("/api/cmd", HTTP_GET, []() {
     sendCorsHeaders();
+    markDeviceConnected("HTTP");
     if (server.hasArg("action")) {
       String act = server.arg("action");
       if (act == "startPause" || act == "dismiss") {
@@ -1016,6 +1367,7 @@ void setupWebServer() {
   server.on("/timer", HTTP_OPTIONS, handleOptions);
   server.on("/timer", HTTP_POST, []() {
     sendCorsHeaders();
+    markDeviceConnected("HTTP");
     String action = "";
     String mode   = "";
     if (server.hasArg("action")) {
@@ -1189,14 +1541,13 @@ void setupWebServer() {
   server.on("/config", HTTP_OPTIONS, handleOptions);
   server.on("/config", HTTP_POST, []() {
     sendCorsHeaders();
-    uint8_t targetIdx = activeProfileIdx;
-    bool hasExplicitIdx = false;
+    markDeviceConnected("HTTP");
+    int explicitIdx = -1;
     if (server.hasArg("profileIdx")) {
       String idxStr = server.arg("profileIdx");
       idxStr.trim();
       if (idxStr.length() == 1 && idxStr[0] >= '0' && idxStr[0] <= '2') {
-        targetIdx = (uint8_t)(idxStr[0] - '0');
-        hasExplicitIdx = true;
+        explicitIdx = (int)(idxStr[0] - '0');
       } else {
         server.send(400, "application/json", "{\"error\":\"Invalid profileIdx (0..2)\"}");
         return;
@@ -1211,87 +1562,54 @@ void setupWebServer() {
         server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
         return;
       }
-
-      String incomingName = "";
-      if (doc.containsKey("studentName")) {
-        if (!doc["studentName"].is<const char*>()) {
-          server.send(400, "application/json", "{\"error\":\"Invalid studentName\"}");
-          return;
-        }
-        incomingName = String(doc["studentName"].as<const char*>());
-        incomingName.trim();
-        incomingName = truncateUtf8(incomingName, 32);
-
-        if (incomingName.length() > 0 && isLegacyDummyName(incomingName)) {
-          server.send(400, "application/json", "{\"error\":\"Legacy placeholder name rejected\"}");
-          return;
-        }
-      }
-
-      if ((doc.containsKey("studyDurationMins") && !doc["studyDurationMins"].is<int>()) ||
-          (doc.containsKey("breakDurationMins") && !doc["breakDurationMins"].is<int>()) ||
-          (doc.containsKey("minPostureDistCm")  && !doc["minPostureDistCm"].is<int>())) {
-        server.send(400, "application/json", "{\"error\":\"Invalid numeric config value\"}");
+      String errMsg;
+      if (applyConfigJson(doc.as<JsonObject>(), explicitIdx, errMsg) < 0) {
+        server.send(400, "application/json", "{\"error\":\"" + errMsg + "\"}");
         return;
       }
-      if ((doc.containsKey("postureAlertEnabled") && !doc["postureAlertEnabled"].is<bool>()) ||
-          (doc.containsKey("buzzerEnabled")       && !doc["buzzerEnabled"].is<bool>()) ||
-          (doc.containsKey("ledEnabled")          && !doc["ledEnabled"].is<bool>())) {
-        server.send(400, "application/json", "{\"error\":\"Invalid boolean config value\"}");
-        return;
-      }
-
-      if (incomingName.length() > 0) {
-        if (!hasExplicitIdx) {
-          int matchIdx = -1;
-          for (uint8_t i = 0; i < 3; i++) {
-            if (profiles[i].name.equalsIgnoreCase(incomingName)) {
-              matchIdx = i;
-              break;
-            }
-          }
-          if (matchIdx != -1) {
-            targetIdx = (uint8_t)matchIdx;
-          } else if (!isDefaultSlotName(targetIdx, profiles[targetIdx].name)) {
-            // Active slot already occupied; allocate unused default slot ("Student", "Profile 2", "Profile 3")
-            for (uint8_t i = 0; i < 3; i++) {
-              if (isDefaultSlotName(i, profiles[i].name)) {
-                targetIdx = i;
-                break;
-              }
-            }
-          }
+    } else if (explicitIdx >= 0) {
+      activeProfileIdx = (uint8_t)explicitIdx;
+      saveSystemStateToPrefs();
+      if (currentState == STATE_IDLE) {
+        if (isBreakSession) {
+          totalSessionSeconds = profiles[activeProfileIdx].breakMins * 60UL;
+          remainingSeconds = totalSessionSeconds;
+        } else {
+          setTimerForState(STATE_IDLE);
         }
-        if (!profiles[targetIdx].name.equalsIgnoreCase(incomingName) &&
-            !isDefaultSlotName(targetIdx, profiles[targetIdx].name)) {
-          profiles[targetIdx].studiedSecsToday = 0;
-        }
-        profiles[targetIdx].name = incomingName;
       }
-
-      activeProfileIdx = targetIdx;
-      UserProfile& target = profiles[activeProfileIdx];
-      if (doc.containsKey("studyDurationMins"))   target.studyMins           = constrain(doc["studyDurationMins"].as<int>(), 1, 180);
-      if (doc.containsKey("breakDurationMins"))   target.breakMins           = constrain(doc["breakDurationMins"].as<int>(), 1, 60);
-      if (doc.containsKey("minPostureDistCm"))    target.minPostureCm        = constrain(doc["minPostureDistCm"].as<int>(), 10, 80);
-      if (doc.containsKey("postureAlertEnabled")) target.postureAlertEnabled = doc["postureAlertEnabled"].as<bool>();
-      if (doc.containsKey("buzzerEnabled"))       target.buzzerEnabled       = doc["buzzerEnabled"].as<bool>();
-      if (doc.containsKey("ledEnabled"))          target.ledEnabled          = doc["ledEnabled"].as<bool>();
-      saveProfileToPrefs(activeProfileIdx);
-    } else {
-      activeProfileIdx = targetIdx;
+      triggerConfirmBuzzerMs(1050);
     }
 
-    saveSystemStateToPrefs();
-    if (currentState == STATE_IDLE) {
-      if (isBreakSession) {
-        totalSessionSeconds = profiles[activeProfileIdx].breakMins * 60UL;
-        remainingSeconds = totalSessionSeconds;
-      } else {
-        setTimerForState(STATE_IDLE);
+    publishBleProfiles(true);
+    bleNotifyPending = true;
+    server.send(200, "application/json", buildStatusJson());
+  });
+
+  server.on("/profile/delete", HTTP_OPTIONS, handleOptions);
+  server.on("/profile/delete", HTTP_POST, []() {
+    sendCorsHeaders();
+    markDeviceConnected("HTTP");
+    int idx = -1;
+    if (server.hasArg("profileIdx")) {
+      String idxStr = server.arg("profileIdx");
+      idxStr.trim();
+      if (idxStr.length() == 1 && idxStr[0] >= '0' && idxStr[0] <= '2') {
+        idx = (int)(idxStr[0] - '0');
       }
     }
-    triggerBuzzer(2, 60, 60);
+    String body = server.arg("plain");
+    if (idx < 0 && body.length() > 0) {
+      StaticJsonDocument<128> doc;
+      if (!deserializeJson(doc, body) && doc.containsKey("profileIdx") && doc["profileIdx"].is<int>()) {
+        idx = doc["profileIdx"].as<int>();
+      }
+    }
+    if (idx < 0 || idx > 2 || !deleteProfileSlot((uint8_t)idx)) {
+      server.send(400, "application/json", "{\"error\":\"Invalid profileIdx (0..2)\"}");
+      return;
+    }
+    publishBleProfiles(true);
     bleNotifyPending = true;
     server.send(200, "application/json", buildStatusJson());
   });
@@ -1299,6 +1617,7 @@ void setupWebServer() {
   server.on("/manual", HTTP_OPTIONS, handleOptions);
   server.on("/manual", HTTP_POST, []() {
     sendCorsHeaders();
+    markDeviceConnected("HTTP");
     String body = server.arg("plain");
     StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
     bool hasJson = false;
@@ -1441,35 +1760,19 @@ void setup() {
   digitalWrite(PIN_BUZZER, LOW);
   digitalWrite(PIN_ONBOARD_LED, HIGH);
 
-  // 1. Startup Hardware Verification Test: Cycle LEDs and Beep Buzzer
-  Serial.println("[SELF-TEST] Testing LEDs and Buzzer on boot...");
-  digitalWrite(PIN_LED_GREEN, HIGH);
-  delay(250);
+  // STARTUP RULE: ONLY Blue LED ON (Standby waiting for device connection; rest OFF)
   digitalWrite(PIN_LED_GREEN, LOW);
-
   digitalWrite(PIN_LED_BLUE, HIGH);
-  delay(250);
-  digitalWrite(PIN_LED_BLUE, LOW);
-
-  digitalWrite(PIN_LED_RED, HIGH);
-  delay(250);
   digitalWrite(PIN_LED_RED, LOW);
-
-  // Short welcome beep
-  digitalWrite(PIN_BUZZER, HIGH);
-  delay(120);
   digitalWrite(PIN_BUZZER, LOW);
-
-  // STARTUP RULE: Blue LED ON (Standby Indication)
-  digitalWrite(PIN_LED_GREEN, LOW);
-  digitalWrite(PIN_LED_BLUE, HIGH);
-  digitalWrite(PIN_LED_RED, LOW);
   digitalWrite(PIN_ONBOARD_LED, LOW);
 
-  // Load NVS profile data & persisted operating mode (default Manual when unset)
+  // Load NVS profile data & persisted operating mode (preserve existing profiles, never auto-run)
   loadAllProfilesFromPrefs();
 
-  // Always boot into Standby timer state
+  // Always boot into Standby waiting for app connection
+  appConnected = false;
+  blueFlickerEdges = 0;
   currentState = STATE_IDLE;
   manualOverrideActive = false;
   manualBuzzerOn = false;
@@ -1494,7 +1797,7 @@ void setup() {
 
   // BLE Peripheral
   BLEDevice::init("StudyMonitor");
-  BLEDevice::setMTU(256);
+  BLEDevice::setMTU(512);
   pServer = BLEDevice::createServer();
   pServer->setCallbacks(new ServerCallbacks());
   BLEService* pService = pServer->createService(BLE_SERVICE_UUID);
@@ -1509,8 +1812,16 @@ void setup() {
       BLECharacteristic::PROPERTY_WRITE
   );
   pCommandChar->setCallbacks(new CommandCallbacks());
+
+  pProfilesChar = pService->createCharacteristic(
+      BLE_CHAR_PROFILES_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
+  );
+  pProfilesChar->addDescriptor(new BLE2902());
+
   pService->start();
   publishBleStatus(false);
+  publishBleProfiles(false);
 
   BLEAdvertising* pAdvertising = BLEDevice::getAdvertising();
   pAdvertising->addServiceUUID(BLE_SERVICE_UUID);
@@ -1527,6 +1838,27 @@ void loop() {
   server.handleClient();
   updateBuzzerEngine();
   unsigned long now = millis();
+
+  // Non-blocking 3x Blue LED flicker on connection establishment (110ms per edge)
+  if (blueFlickerEdges > 0 && (now - blueFlickerLastMs >= 110)) {
+    blueFlickerLastMs = now;
+    blueFlickerState = !blueFlickerState;
+    blueFlickerEdges--;
+    bool g, b, r;
+    updateLEDs(g, b, r);
+  }
+
+  // Return to waiting standby if both BLE and SoftAP clients have disconnected past timeout
+  if (appConnected && !bleClientConnected && WiFi.softAPgetStationNum() == 0 &&
+      (lastHttpActivityMs == 0 || (now - lastHttpActivityMs >= HTTP_SESSION_TIMEOUT_MS))) {
+    appConnected = false;
+    clearSensorAlerts();
+    if (currentState != STATE_IDLE) {
+      setTimerForState(STATE_IDLE);
+    }
+    bleNotifyPending = true;
+    Serial.println("[CONN] Client disconnected -> Standby waiting for connection");
+  }
 
   // 0. Interactive USB Serial Command Listener
   if (Serial.available()) {
@@ -1695,8 +2027,8 @@ void loop() {
       }
     }
 
-    // AUTO Mode Transitions (Only if user explicitly enabled Auto Mode)
-    if (isAutoMode) {
+    // AUTO Mode Transitions (Only when app/device connection is established)
+    if (isAutoMode && appConnected) {
       if (studentPresent && !userPausedInAuto && (currentState == STATE_IDLE || currentState == STATE_PAUSED)) {
         if (currentState == STATE_IDLE) {
           setTimerForState(STATE_STUDY);

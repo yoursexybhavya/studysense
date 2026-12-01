@@ -12,6 +12,7 @@
 		419F19960EE476A8052B54CB /* WebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD34963C4DEDB03E8EB6E884 /* WebView.swift */; };
 		7BC7E451EB255CDC2A28F705 /* StudySenseApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 568AFC8758A785EC2D0DD763 /* StudySenseApp.swift */; };
 		BB571C1267ED446A056F15AF /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 8D532711041C5BDA8D0A5A9D /* manifest.json */; };
+		D481FA296CE80E7650F58DE1 /* BLEBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E97D4D214762BFC4D38496A /* BLEBridge.swift */; };
 		EE09248DC1B7884C860D4D61 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 63838CEC55F5D0F7370B3CCC /* Assets.xcassets */; };
 		EFCA3010085C2B6EDD9A179D /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = 60FB7BCD6367FB2CCA42F13D /* index.html */; };
 		F5AFD421174D5EC1816B6B7C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CADC92643A7860582886597E /* ContentView.swift */; };
@@ -19,6 +20,7 @@
 
 /* Begin PBXFileReference section */
 		041F1DA9424C8DCABC7D746E /* sw.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = sw.js; sourceTree = "<group>"; };
+		1E97D4D214762BFC4D38496A /* BLEBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEBridge.swift; sourceTree = "<group>"; };
 		568AFC8758A785EC2D0DD763 /* StudySenseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudySenseApp.swift; sourceTree = "<group>"; };
 		60FB7BCD6367FB2CCA42F13D /* index.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = index.html; sourceTree = "<group>"; };
 		63838CEC55F5D0F7370B3CCC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -69,6 +71,7 @@
 		B756223F9FEB8CED71AD4230 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				1E97D4D214762BFC4D38496A /* BLEBridge.swift */,
 				CADC92643A7860582886597E /* ContentView.swift */,
 				568AFC8758A785EC2D0DD763 /* StudySenseApp.swift */,
 				DD34963C4DEDB03E8EB6E884 /* WebView.swift */,
@@ -160,6 +163,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D481FA296CE80E7650F58DE1 /* BLEBridge.swift in Sources */,
 				F5AFD421174D5EC1816B6B7C /* ContentView.swift in Sources */,
 				7BC7E451EB255CDC2A28F705 /* StudySenseApp.swift in Sources */,
 				419F19960EE476A8052B54CB /* WebView.swift in Sources */,
@@ -204,7 +208,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = U866SR7Z92;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -218,7 +222,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = StudySense;
@@ -265,7 +269,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = U866SR7Z92;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -285,7 +289,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

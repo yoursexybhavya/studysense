@@ -16,9 +16,10 @@ struct WebView: UIViewRepresentable {
         configuration.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
         configuration.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
 
-        // Bridge JS vibration to native iOS Taptic Engine
+        // Bridge JS vibration & native CoreBluetooth BLE to iOS
         let contentController = WKUserContentController()
         contentController.add(context.coordinator, name: "haptic")
+        contentController.add(context.coordinator, name: "bleBridge")
 
         let hapticBridgeScript = WKUserScript(
             source: """
@@ -33,6 +34,20 @@ struct WebView: UIViewRepresentable {
                     return true;
                 };
             }
+            if (!window.StudySenseNativeBLE) {
+                window.StudySenseNativeBLE = {
+                    connected: false,
+                    connect: function() {
+                        window.webkit?.messageHandlers?.bleBridge?.postMessage({ action: 'connect' });
+                    },
+                    disconnect: function() {
+                        window.webkit?.messageHandlers?.bleBridge?.postMessage({ action: 'disconnect' });
+                    },
+                    write: function(payload) {
+                        window.webkit?.messageHandlers?.bleBridge?.postMessage({ action: 'write', payload: String(payload || '') });
+                    }
+                };
+            }
             """,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
@@ -42,12 +57,13 @@ struct WebView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.uiDelegate = context.coordinator
+        context.coordinator.bleBridge.webView = webView
         webView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
         webView.isOpaque = false
         webView.scrollView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "StudySense-iOS/1.2.1 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+        webView.customUserAgent = "StudySense-iOS/1.2.2 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
 
         // Strictly locate and load local bundled index.html
         let localUrl: URL? = Bundle.main.url(forResource: "index", withExtension: "html")
@@ -68,8 +84,13 @@ struct WebView: UIViewRepresentable {
 
     class Coordinator: NSObject, WKScriptMessageHandler, WKUIDelegate {
         private let impactGenerator = UIImpactFeedbackGenerator(style: .medium)
+        let bleBridge = BLEBridge()
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "bleBridge" {
+                bleBridge.handleJSMessage(message.body)
+                return
+            }
             guard message.name == "haptic" else { return }
             impactGenerator.prepare()
             impactGenerator.impactOccurred()
