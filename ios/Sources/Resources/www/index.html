@@ -81,6 +81,7 @@
     }
 
     /* Offline Modal & Toast Fallbacks */
+    #deviceConnectModal,
     #firstTimeSetupModal,
     #addProfileModal {
       position: fixed;
@@ -89,15 +90,21 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
       padding: 1rem;
       overflow-y: auto;
-      background-color: rgba(2, 6, 23, 0.92);
+      background-color: rgba(2, 6, 23, 0.94);
+    }
+    #deviceConnectModal {
+      z-index: 65;
+    }
+    #firstTimeSetupModal,
+    #addProfileModal {
+      z-index: 68;
     }
     #confirmModal {
       position: fixed;
       inset: 0;
-      z-index: 70;
+      z-index: 75;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -105,13 +112,17 @@
       overflow-y: auto;
       background-color: rgba(2, 6, 23, 0.85);
     }
+    #deviceConnectModal > div,
     #firstTimeSetupModal > div,
     #addProfileModal > div,
     #confirmModal > div {
       width: 100%;
       max-width: 24rem;
-      max-height: calc(100vh - 2rem);
-      overflow-y: auto;
+      margin-top: auto;
+      margin-bottom: auto;
+    }
+    #desktopPreviewWrap {
+      display: none;
     }
     #addProfileModal > div,
     #confirmModal > div {
@@ -214,6 +225,16 @@
         background-color: #0f172a;
         border: 6px solid #1e293b;
       }
+      #deviceConnectModal,
+      #firstTimeSetupModal,
+      #addProfileModal,
+      #confirmModal,
+      #toastBanner {
+        position: absolute;
+      }
+      #desktopPreviewWrap {
+        display: block;
+      }
       #bottomNavBar {
         position: relative;
         height: 4rem;
@@ -241,59 +262,59 @@
     <div id="appShell" class="w-full h-full md:w-[410px] md:h-[min(850px,calc(100vh-3rem))] bg-slate-950 md:bg-slate-900 md:rounded-[40px] md:border-[6px] md:border-slate-800 shadow-2xl flex flex-col overflow-hidden relative">
 
   <!-- ================= DEVICE CONNECTION GATE MODAL (REQUIRED BEFORE PROFILES LOAD) ================= -->
-  <div id="deviceConnectModal" class="fixed md:absolute inset-0 z-[65] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center justify-center p-5 text-center overflow-y-auto">
-    <div class="w-full max-w-sm space-y-4 my-auto">
-      <div class="w-16 h-16 mx-auto rounded-3xl bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center shadow-2xl shadow-sky-500/30 relative">
-        <i class="fa-solid fa-microchip text-white text-2xl"></i>
-        <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center">
-          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+  <div id="deviceConnectModal" class="fixed md:absolute inset-0 z-[65] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center p-4 text-center overflow-y-auto">
+    <div class="w-full max-w-sm space-y-3 my-auto">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center shadow-xl shadow-sky-500/30 relative">
+        <i class="fa-solid fa-microchip text-white text-xl"></i>
+        <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
         </span>
       </div>
 
       <div>
-        <span id="connectGateBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold uppercase tracking-wider mb-2">
+        <span id="connectGateBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold uppercase tracking-wider mb-1.5">
           <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span> Blue LED Standby • Not Connected
         </span>
-        <h2 class="text-xl font-bold text-white tracking-tight">Please Connect to StudySense</h2>
-        <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">
-          Stored student profiles live on your ESP32 module. Connect via Bluetooth or Wi-Fi to load your hardware profiles.
+        <h2 class="text-lg font-bold text-white tracking-tight">Please Connect to StudySense</h2>
+        <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">
+          Stored profiles stay private on your ESP32 until connected via Bluetooth or Wi-Fi.
         </p>
       </div>
 
       <button id="connectGetStartedBtn" type="button" onclick="showConnectGuidedSteps()"
-        class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-sm shadow-xl shadow-cyan-500/25 active:scale-95 transition flex items-center justify-center gap-2">
+        class="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-sm shadow-xl shadow-cyan-500/25 active:scale-95 transition flex items-center justify-center gap-2">
         <span>Get Started &amp; Connect</span>
         <i class="fa-solid fa-arrow-right"></i>
       </button>
 
       <!-- Auto-revealed Guided Steps -->
-      <div id="connectGuideSteps" class="hidden glass-card p-4 rounded-2xl space-y-3 text-left border border-slate-800">
-        <div class="flex items-start gap-2.5">
+      <div id="connectGuideSteps" class="hidden glass-card p-3 rounded-2xl space-y-2.5 text-left border border-slate-800">
+        <div class="flex items-start gap-2">
           <span class="w-5 h-5 rounded-full bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
-          <div class="text-[11px] text-slate-300 leading-relaxed">
+          <div class="text-[11px] text-slate-300 leading-snug">
             <p class="font-semibold text-white">Power On ESP32 Module</p>
             <p class="text-slate-400">Confirm only the <span class="text-sky-400 font-semibold">Blue LED</span> glows steadily on standby.</p>
           </div>
         </div>
 
-        <div class="flex items-start gap-2.5">
+        <div class="flex items-start gap-2">
           <span class="w-5 h-5 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
-          <div class="text-[11px] text-slate-300 leading-relaxed flex-1">
+          <div class="text-[11px] text-slate-300 leading-snug flex-1">
             <p class="font-semibold text-white">Connect via Bluetooth or Wi-Fi</p>
-            <p class="text-slate-400 mb-2">Bluetooth pairs directly to <code class="text-indigo-300">StudyMonitor</code>. For Wi-Fi Hotspot <code class="text-cyan-300">StudyMonitor</code> (pw <code class="text-cyan-300">study1234</code>), your phone gets <code class="text-slate-300">192.168.4.2</code> &amp; module runs at <code class="text-cyan-300">192.168.4.1</code>.</p>
-            <div class="space-y-2">
-              <button type="button" onclick="connectBLE()" class="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition active:scale-95">
+            <p class="text-slate-400 mb-1.5">Pair BLE <code class="text-indigo-300">StudyMonitor</code> or join Wi-Fi <code class="text-cyan-300">StudyMonitor</code> (<code class="text-cyan-300">study1234</code>, phone <code class="text-slate-300">192.168.4.2</code> &rarr; gateway <code class="text-cyan-300">192.168.4.1</code>).</p>
+            <div class="space-y-1.5">
+              <button type="button" onclick="connectBLE()" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition active:scale-95">
                 <i class="fa-brands fa-bluetooth-b"></i> Connect via Bluetooth (StudyMonitor)
               </button>
               <div class="flex gap-1.5">
                 <input id="gateEspIpInput" type="text" value="192.168.4.1" oninput="document.getElementById('espIpInput').value = this.value"
-                  class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
-                <button type="button" onclick="connectESP32FromGate(false)" class="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition active:scale-95 shrink-0">
+                  class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                <button type="button" onclick="connectESP32FromGate(false)" class="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition active:scale-95 shrink-0">
                   Wi-Fi Connect
                 </button>
               </div>
-              <div id="httpsMixedContentNote" class="hidden p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200 space-y-1.5">
-                <p><i class="fa-solid fa-shield-halved mr-1 text-amber-400"></i> HTTPS websites cannot fetch local HTTP <code class="text-white">192.168.4.1</code> directly. Use <strong>Connect via Bluetooth</strong> above, use our Mobile App, or open the module dashboard directly:</p>
+              <div id="httpsMixedContentNote" class="hidden p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200 space-y-1">
+                <p><i class="fa-solid fa-shield-halved mr-1 text-amber-400"></i> HTTPS blocks <code class="text-white">http://192.168.4.1</code>. Use Bluetooth above, the Mobile App, or open:</p>
                 <a href="http://192.168.4.1" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-cyan-300 font-bold underline">
                   Open http://192.168.4.1 <i class="fa-solid fa-arrow-up-right-from-square"></i>
                 </a>
@@ -302,18 +323,18 @@
           </div>
         </div>
 
-        <div class="flex items-start gap-2.5">
+        <div class="flex items-start gap-2">
           <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
-          <div class="text-[11px] text-slate-300 leading-relaxed">
+          <div class="text-[11px] text-slate-300 leading-snug">
             <p class="font-semibold text-white">Auto-Load or Create Profile</p>
-            <p class="text-slate-400">Blue LED flickers <strong class="text-white">3x</strong> on link. Saved ESP32 profiles load automatically; if empty, profile creation pops up (saving rings a &ge;1s buzzer beep).</p>
+            <p class="text-slate-400">Blue LED flickers <strong class="text-white">3x</strong> on link. Saved profiles load automatically; empty opens profile creation (&ge;1s buzzer beep).</p>
           </div>
         </div>
 
         <p id="connectGateLog" class="text-[10px] text-cyan-300 font-mono pt-1 border-t border-slate-800">Ready to connect to StudyMonitor...</p>
       </div>
 
-      <div class="hidden md:block pt-1">
+      <div id="desktopPreviewWrap" class="pt-0.5">
         <button id="desktopPreviewBtn" type="button" onclick="enterDesktopPreviewMode()" class="text-[11px] text-slate-400 hover:text-cyan-300 underline transition">
           Preview on Desktop PC Simulator (No Hardware)
         </button>
@@ -322,7 +343,7 @@
   </div>
 
   <!-- ================= FIRST-TIME USER SETUP MODAL (NEW PROFILE CREATION) ================= -->
-  <div id="firstTimeSetupModal" class="hidden fixed md:absolute inset-0 z-[68] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center overflow-y-auto">
+  <div id="firstTimeSetupModal" class="hidden fixed md:absolute inset-0 z-[68] bg-slate-950/98 backdrop-blur-xl flex flex-col items-center p-6 text-center overflow-y-auto">
     <div class="w-full max-w-sm space-y-5 my-auto">
       <div class="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center shadow-2xl shadow-cyan-500/30">
         <i class="fa-solid fa-brain text-white text-3xl"></i>
