@@ -145,9 +145,16 @@ AbsenceState absenceState = ABSENCE_NORMAL;
 unsigned long absenceStageStartMs = 0;
 
 // Live Sensor Readings
-float liveDistanceCm = 45.0f;
+float liveDistanceCm = 400.0f;
 bool livePirMotion = false;
 bool studentPresent = false;
+bool sessionSawPresence = false;
+bool pirLastSample = false;
+bool pirSawEdge = false;
+unsigned long lastPirLowMs = 0;
+uint8_t presenceConfirmCount = 0;
+float lastStableIdleDistCm = 400.0f;
+unsigned long idleDistWindowStartMs = 0;
 
 // Timing Trackers (Non-blocking millis)
 unsigned long lastSensorReadMs   = 0;
@@ -364,8 +371,10 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
       userPausedInAuto = false;
       clearSensorAlerts();
       setTimerForState(STATE_STUDY);
-      lastPresenceSeenMs = millis();
-      studentPresent = true;
+      if (!isAutoMode) {
+        lastPresenceSeenMs = millis();
+        studentPresent = true;
+      }
       lastSecondTickMs = millis();
       triggerBuzzer(1, 80, 50);
     } else if (rx == "BREAK") {
@@ -549,7 +558,7 @@ void updateBuzzerEngine() {
 }
 
 // ======================= 7. SENSOR SAMPLING & FUSION =======================
-float readUltrasonicCm() {
+float readSingleUltrasonicCm() {
   digitalWrite(PIN_TRIG, LOW);
   delayMicroseconds(2);
   digitalWrite(PIN_TRIG, HIGH);
@@ -561,6 +570,19 @@ float readUltrasonicCm() {
   float cm = (float)duration * 0.0343f / 2.0f;
   if (cm < 2.0f || cm > 400.0f) return 400.0f;
   return cm;
+}
+
+float readUltrasonicCm() {
+  float a = readSingleUltrasonicCm();
+  if (a >= 390.0f) return 400.0f;
+  delayMicroseconds(2000);
+  float b = readSingleUltrasonicCm();
+  delayMicroseconds(2000);
+  float c = readSingleUltrasonicCm();
+  // Return median of 3 samples to reject spurious acoustic spikes
+  if ((a <= b && b <= c) || (c <= b && b <= a)) return b;
+  if ((b <= a && a <= c) || (c <= a && a <= b)) return a;
+  return c;
 }
 
 // ======================= 8. BUTTON HANDLING JOURNEY =======================
@@ -655,8 +677,10 @@ void handleShortButtonPress() {
       setTimerForState(STATE_BREAK);
     } else {
       setTimerForState(STATE_STUDY);
-      lastPresenceSeenMs = millis();
-      studentPresent = true;
+      if (!isAutoMode) {
+        lastPresenceSeenMs = millis();
+        studentPresent = true;
+      }
     }
     lastSecondTickMs = millis();
     triggerBuzzer(1, 80, 50);
@@ -669,7 +693,7 @@ void handleShortButtonPress() {
     // Stage 3: From Paused (Blue) -> Resume Study/Break, same remaining time
     userPausedInAuto = false;
     currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
-    if (currentState == STATE_STUDY) {
+    if (currentState == STATE_STUDY && !isAutoMode) {
       lastPresenceSeenMs = millis();
       studentPresent = true;
     }
@@ -715,10 +739,12 @@ void setTimerForState(SessionState newState) {
     isBreakSession = false;
     totalSessionSeconds = p.studyMins * 60UL;
     remainingSeconds = totalSessionSeconds;
+    sessionSawPresence = (newState == STATE_STUDY) ? studentPresent : false;
   } else if (newState == STATE_BREAK) {
     isBreakSession = true;
     totalSessionSeconds = p.breakMins * 60UL;
     remainingSeconds = totalSessionSeconds;
+    sessionSawPresence = false;
   }
   userPausedInAuto = false;
   bleNotifyPending = true;
@@ -915,20 +941,26 @@ void loadAllProfilesFromPrefs() {
 }
 
 int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
-  if (explicitIdx < 0 && doc.containsKey("profileIdx") && doc["profileIdx"].is<int>()) {
-    int v = doc["profileIdx"].as<int>();
-    if (v >= 0 && v < 3) explicitIdx = v;
+  if (explicitIdx < 0) {
+    if (doc.containsKey("profileIdx") && doc["profileIdx"].is<int>()) {
+      int v = doc["profileIdx"].as<int>();
+      if (v >= 0 && v < 3) explicitIdx = v;
+    } else if (doc.containsKey("p") && doc["p"].is<int>()) {
+      int v = doc["p"].as<int>();
+      if (v >= 0 && v < 3) explicitIdx = v;
+    }
   }
   uint8_t targetIdx = (explicitIdx >= 0 && explicitIdx < 3) ? (uint8_t)explicitIdx : activeProfileIdx;
   bool hasExplicitIdx = (explicitIdx >= 0 && explicitIdx < 3);
 
   String incomingName = "";
-  if (doc.containsKey("studentName")) {
-    if (!doc["studentName"].is<const char*>()) {
+  const char* nameKey = doc.containsKey("studentName") ? "studentName" : (doc.containsKey("n") ? "n" : nullptr);
+  if (nameKey) {
+    if (!doc[nameKey].is<const char*>()) {
       outErr = "Invalid studentName";
       return -1;
     }
-    incomingName = String(doc["studentName"].as<const char*>());
+    incomingName = String(doc[nameKey].as<const char*>());
     incomingName.trim();
     incomingName = truncateUtf8(incomingName, 32);
     if (incomingName.length() > 0 && isLegacyDummyName(incomingName)) {
@@ -938,14 +970,20 @@ int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
   }
 
   if ((doc.containsKey("studyDurationMins") && !doc["studyDurationMins"].is<int>()) ||
+      (doc.containsKey("s") && !doc["s"].is<int>()) ||
       (doc.containsKey("breakDurationMins") && !doc["breakDurationMins"].is<int>()) ||
-      (doc.containsKey("minPostureDistCm")  && !doc["minPostureDistCm"].is<int>())) {
+      (doc.containsKey("b") && !doc["b"].is<int>()) ||
+      (doc.containsKey("minPostureDistCm") && !doc["minPostureDistCm"].is<int>()) ||
+      (doc.containsKey("cm") && !doc["cm"].is<int>())) {
     outErr = "Invalid numeric config value";
     return -1;
   }
-  if ((doc.containsKey("postureAlertEnabled") && !doc["postureAlertEnabled"].is<bool>()) ||
-      (doc.containsKey("buzzerEnabled")       && !doc["buzzerEnabled"].is<bool>()) ||
-      (doc.containsKey("ledEnabled")          && !doc["ledEnabled"].is<bool>())) {
+  auto isValidBoolish = [&](const char* k) {
+    return !doc.containsKey(k) || doc[k].is<bool>() || doc[k].is<int>();
+  };
+  if (!isValidBoolish("postureAlertEnabled") || !isValidBoolish("pa") ||
+      !isValidBoolish("buzzerEnabled") || !isValidBoolish("bz") ||
+      !isValidBoolish("ledEnabled") || !isValidBoolish("ld")) {
     outErr = "Invalid boolean config value";
     return -1;
   }
@@ -981,12 +1019,22 @@ int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
   activeProfileIdx = targetIdx;
   UserProfile& target = profiles[activeProfileIdx];
   target.configured = true;
-  if (doc.containsKey("studyDurationMins"))   target.studyMins           = constrain(doc["studyDurationMins"].as<int>(), 1, 180);
-  if (doc.containsKey("breakDurationMins"))   target.breakMins           = constrain(doc["breakDurationMins"].as<int>(), 1, 60);
-  if (doc.containsKey("minPostureDistCm"))    target.minPostureCm        = constrain(doc["minPostureDistCm"].as<int>(), 10, 80);
-  if (doc.containsKey("postureAlertEnabled")) target.postureAlertEnabled = doc["postureAlertEnabled"].as<bool>();
-  if (doc.containsKey("buzzerEnabled"))       target.buzzerEnabled       = doc["buzzerEnabled"].as<bool>();
-  if (doc.containsKey("ledEnabled"))          target.ledEnabled          = doc["ledEnabled"].as<bool>();
+  if (doc.containsKey("studyDurationMins"))   target.studyMins = constrain(doc["studyDurationMins"].as<int>(), 1, 180);
+  else if (doc.containsKey("s"))              target.studyMins = constrain(doc["s"].as<int>(), 1, 180);
+
+  if (doc.containsKey("breakDurationMins"))   target.breakMins = constrain(doc["breakDurationMins"].as<int>(), 1, 60);
+  else if (doc.containsKey("b"))              target.breakMins = constrain(doc["b"].as<int>(), 1, 60);
+
+  if (doc.containsKey("minPostureDistCm"))    target.minPostureCm = constrain(doc["minPostureDistCm"].as<int>(), 10, 80);
+  else if (doc.containsKey("cm"))             target.minPostureCm = constrain(doc["cm"].as<int>(), 10, 80);
+
+  auto readBoolish = [&](const char* longKey, const char* shortKey, bool& dest) {
+    if (doc.containsKey(longKey)) dest = doc[longKey].is<bool>() ? doc[longKey].as<bool>() : (doc[longKey].as<int>() != 0);
+    else if (doc.containsKey(shortKey)) dest = doc[shortKey].is<bool>() ? doc[shortKey].as<bool>() : (doc[shortKey].as<int>() != 0);
+  };
+  readBoolish("postureAlertEnabled", "pa", target.postureAlertEnabled);
+  readBoolish("buzzerEnabled", "bz", target.buzzerEnabled);
+  readBoolish("ledEnabled", "ld", target.ledEnabled);
 
   saveProfileToPrefs(activeProfileIdx);
   saveSystemStateToPrefs();
@@ -1480,20 +1528,22 @@ void setupWebServer() {
         } else if (currentState != STATE_STUDY) {
           setTimerForState(STATE_STUDY);
         }
-        lastPresenceSeenMs = millis();
-        studentPresent = true;
+        if (!isAutoMode) {
+          lastPresenceSeenMs = millis();
+          studentPresent = true;
+        }
         lastSecondTickMs = millis();
       } else {
         if (currentState == STATE_PAUSED) {
           currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
-          if (currentState == STATE_STUDY) {
+          if (currentState == STATE_STUDY && !isAutoMode) {
             lastPresenceSeenMs = millis();
             studentPresent = true;
           }
           lastSecondTickMs = millis();
         } else if (currentState == STATE_IDLE) {
           setTimerForState(isBreakSession ? STATE_BREAK : STATE_STUDY);
-          if (currentState == STATE_STUDY) {
+          if (currentState == STATE_STUDY && !isAutoMode) {
             lastPresenceSeenMs = millis();
             studentPresent = true;
           }
@@ -1511,8 +1561,10 @@ void setupWebServer() {
       clearSensorAlerts();
       userPausedInAuto = false;
       setTimerForState(STATE_STUDY);
-      lastPresenceSeenMs = millis();
-      studentPresent = true;
+      if (!isAutoMode) {
+        lastPresenceSeenMs = millis();
+        studentPresent = true;
+      }
       lastSecondTickMs = millis();
       triggerBuzzer(1, 80, 50);
     } else if (action == "break") {
@@ -1872,8 +1924,8 @@ void loop() {
     bleNotifyPending = true;
   }
 
-  // Return to waiting standby if both BLE and SoftAP clients have disconnected past timeout
-  if (appConnected && !bleClientConnected && WiFi.softAPgetStationNum() == 0 &&
+  // Return to waiting standby if neither BLE nor active HTTP polling clients remain
+  if (appConnected && !bleClientConnected &&
       (lastHttpActivityMs == 0 || (now - lastHttpActivityMs >= HTTP_SESSION_TIMEOUT_MS))) {
     appConnected = false;
     clearSensorAlerts();
@@ -1939,9 +1991,18 @@ void loop() {
     SessionState prevState = currentState;
 
     livePirMotion = (digitalRead(PIN_PIR) == HIGH);
+    if (!livePirMotion) {
+      lastPirLowMs = now;
+    }
+    if (!pirLastSample && livePirMotion) {
+      pirSawEdge = true;
+    }
+    pirLastSample = livePirMotion;
     if (livePirMotion) {
       lastPirMotionMs = now;
     }
+    // Treat PIR as freshly active only if it has shown a real LOW state recently (not hardware stuck HIGH)
+    bool pirFresh = livePirMotion && pirSawEdge && ((now - lastPirLowMs) < 15000UL);
 
     float rawCm = readUltrasonicCm();
     if (rawCm < 390.0f) {
@@ -1952,18 +2013,46 @@ void loop() {
     }
 
     // MULTI-SENSOR HUMAN FUSION:
-    // Requires PIR motion + human distance (15cm to maxPresenceCm) to establish presence
+    // Allow 1.5s initial ultrasonic settling from boot before allowing auto presence latch
     bool inHumanRange = (liveDistanceCm >= 15.0f && liveDistanceCm <= p.maxPresenceCm);
-
-    if (livePirMotion && inHumanRange) {
-      lastPresenceSeenMs = now;
-      studentPresent = true;
-    } else if (studentPresent) {
-      // Student is seated: allow quiet studying if distance is maintained and motion seen recently
-      if (inHumanRange && (now - lastPirMotionMs < 5000)) {
+    if (now < 1500UL) {
+      lastStableIdleDistCm = liveDistanceCm;
+      idleDistWindowStartMs = now;
+      presenceConfirmCount = 0;
+      studentPresent = false;
+    } else if (!studentPresent) {
+      if (!inHumanRange) {
+        presenceConfirmCount = 0;
+        if (now - idleDistWindowStartMs >= 1000UL) {
+          lastStableIdleDistCm = liveDistanceCm;
+          idleDistWindowStartMs = now;
+        }
+      } else {
+        bool distMovedIntoRange = (fabsf(liveDistanceCm - lastStableIdleDistCm) >= 5.0f);
+        if (pirFresh || distMovedIntoRange) {
+          if (presenceConfirmCount < 5) presenceConfirmCount++;
+          if (presenceConfirmCount >= 3) {
+            studentPresent = true;
+            sessionSawPresence = true;
+            lastPresenceSeenMs = now;
+          }
+        } else {
+          presenceConfirmCount = 0;
+          if (now - idleDistWindowStartMs >= 3000UL && fabsf(liveDistanceCm - lastStableIdleDistCm) < 3.0f) {
+            lastStableIdleDistCm = liveDistanceCm;
+            idleDistWindowStartMs = now;
+          }
+        }
+      }
+    } else {
+      // Student already seated: keep present while in desk zone with recent real activity/entry
+      if (inHumanRange && (pirFresh || fabsf(liveDistanceCm - lastStableIdleDistCm) >= 4.0f)) {
         lastPresenceSeenMs = now;
-      } else if (now - lastPresenceSeenMs >= 2500) {
+        sessionSawPresence = true;
+      } else if (now - lastPresenceSeenMs >= 2500UL) {
         studentPresent = false;
+        presenceConfirmCount = 0;
+        idleDistWindowStartMs = now;
       }
     }
 
@@ -2014,7 +2103,7 @@ void loop() {
     // -------------------------------------------------------------
     // ALERT SYSTEM B: STUDENT ABSENCE & CONTINUOUS ALARM (Auto Mode Only)
     // -------------------------------------------------------------
-    if (isAutoMode && currentState == STATE_STUDY) {
+    if (isAutoMode && currentState == STATE_STUDY && sessionSawPresence) {
       if (!studentPresent) {
         if (absenceState == ABSENCE_NORMAL) {
           absenceState = ABSENCE_STAGE_WARNING;
@@ -2080,8 +2169,8 @@ void loop() {
   if (now - lastSecondTickMs >= 1000) {
     lastSecondTickMs = now;
 
-    // Study countdown runs uninterrupted in Manual Mode; absence freezes timer only in Auto Mode
-    if (currentState == STATE_STUDY && (!isAutoMode || absenceState == ABSENCE_NORMAL)) {
+    // Study countdown runs uninterrupted in Manual Mode; requires student presence in Auto Mode
+    if (currentState == STATE_STUDY && (!isAutoMode || (studentPresent && absenceState == ABSENCE_NORMAL))) {
       if (remainingSeconds > 0) {
         remainingSeconds--;
         profiles[activeProfileIdx].studiedSecsToday++;
