@@ -166,8 +166,8 @@ unsigned long lastBleNotifyMs    = 0;
 constexpr unsigned long SENSOR_INTERVAL_MS = 80; // High speed 12.5Hz sampling
 
 // Button Debounce & Timing (Non-blocking state integration)
-constexpr unsigned long BTN_DEBOUNCE_MS   = 30;
-constexpr unsigned long BTN_LONG_PRESS_MS = 1000;
+constexpr unsigned long BTN_DEBOUNCE_MS   = 45;
+constexpr unsigned long BTN_LONG_PRESS_MS = 700;
 
 struct ButtonDebouncer {
   bool lastRawReading        = HIGH;
@@ -439,19 +439,42 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
       clearSensorAlerts();
       setTimerForState(STATE_IDLE);
       triggerBuzzer(1, 90, 50);
+    } else if (rx == "MODE_STUDY") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      setTimerForState(STATE_IDLE);
+      triggerBuzzer(1, 80, 50);
+    } else if (rx == "MODE_BREAK") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      setTimerForState(STATE_BREAK);
+      lastSecondTickMs = millis();
+      triggerBuzzer(1, 80, 50);
     } else if (rx == "MODE_AUTO" || rx == "MODE:AUTO") {
       isAutoMode = true;
       manualOverrideActive = false;
       manualBuzzerOn = false;
       userPausedInAuto = false;
       saveSystemStateToPrefs();
+      { bool g, b, r; updateLEDs(g, b, r); }
       triggerBuzzer(2, 100, 80);
+      publishBleStatus(bleClientConnected);
     } else if (rx == "MODE_MANUAL" || rx == "MODE:MANUAL") {
       isAutoMode = false;
       userPausedInAuto = false;
       clearSensorAlerts();
       saveSystemStateToPrefs();
+      { bool g, b, r; updateLEDs(g, b, r); }
       triggerBuzzer(1, 100, 80);
+      publishBleStatus(bleClientConnected);
     } else if (rx.startsWith("MANUAL:")) {
       String target = rx.substring(7);
       target.trim();
@@ -709,24 +732,22 @@ void handleShortButtonPress() {
 }
 
 void handleLongButtonPress() {
-  // During an active alarm, treat long press as alarm dismissal only (prevent accidental mode switch)
-  if (absenceState != ABSENCE_NORMAL || postureState != POSTURE_NORMAL) {
-    handleShortButtonPress();
-    return;
-  }
-
-  // Toggle Operating Mode (Auto <-> Manual)
+  // Toggle Operating Mode (Auto <-> Manual) unconditionally on long press / toggleMode
   isAutoMode = !isAutoMode;
   userPausedInAuto = false;
+  clearSensorAlerts();
   if (isAutoMode) {
     manualOverrideActive = false;
     manualBuzzerOn = false;
-  } else {
-    clearSensorAlerts();
   }
   saveSystemStateToPrefs();
+  {
+    bool g, b, r;
+    updateLEDs(g, b, r);
+  }
   triggerBuzzer(2, 160, 100); // 2 confirmation beeps
   bleNotifyPending = true;
+  publishBleStatus(bleClientConnected);
   Serial.print("[MODE TOGGLED]: ");
   Serial.println(isAutoMode ? "AUTOMATIC" : "MANUAL");
 }

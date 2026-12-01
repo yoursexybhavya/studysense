@@ -1096,6 +1096,8 @@
     let _connectInFlight = false;
     let _statusPollInFlight = false;
     let _httpPollFailures = 0;
+    let _modeLockUntil = 0;
+    let _timerModeLockUntil = 0;
 
     // Audio & UI
     let audioCtx = null;
@@ -1750,7 +1752,12 @@
       drawTimerRing(0);
 
       if (syncHardware) {
-        sendTimerActionToESP32('mode');
+        _timerModeLockUntil = Date.now() + 2500;
+        if (espTransport === 'ble') {
+          sendBLECommand(timerMode === 'break' ? 'MODE_BREAK' : 'MODE_STUDY');
+        } else {
+          sendTimerActionToESP32('mode');
+        }
       }
     }
 
@@ -1985,11 +1992,12 @@
         body: JSON.stringify(payload)
       })
         .then(r => r.ok ? r.json() : null)
-        .then(data => { if (data) applyLiveESP32State(data); })
+        .then(data => { if (data) applyLiveESP32State(data, { fromCommand: true }); })
         .catch(() => {});
     }
 
     function toggleOperatingMode() {
+      _modeLockUntil = Date.now() + 2500;
       if (autoMode) {
         const cur = computeAutoLEDState(simDistance, simPresent);
         manualState = { green: cur.green, blue: cur.blue, red: cur.red, buzzer: false };
@@ -2005,6 +2013,7 @@
     }
 
     function manualHardwareToggle(target) {
+      _modeLockUntil = Date.now() + 2500;
       if (autoMode) {
         const cur = computeAutoLEDState(simDistance, simPresent);
         manualState = { green: cur.green, blue: cur.blue, red: cur.red, buzzer: false };
@@ -2509,16 +2518,22 @@
       }
     }
 
-    function applyLiveESP32State(data) {
+    function applyLiveESP32State(data, opts = {}) {
       if (!data || typeof data !== 'object') return;
+      const fromCommand = Boolean(opts && opts.fromCommand);
 
       if (Array.isArray(data.profiles) || Array.isArray(data.items)) {
         applyESP32ProfilesPayload(data);
       }
 
-      if (typeof data.autoMode === 'boolean' && data.autoMode !== autoMode) {
-        autoMode = data.autoMode;
-        renderModeUI();
+      if (typeof data.autoMode === 'boolean') {
+        if (data.autoMode === autoMode) {
+          _modeLockUntil = 0;
+        } else if (fromCommand || Date.now() >= _modeLockUntil) {
+          autoMode = data.autoMode;
+          _modeLockUntil = 0;
+          renderModeUI();
+        }
       }
 
       let sensorChanged = false;
@@ -2585,7 +2600,12 @@
 
       const prevMode = timerMode;
       if (typeof data.timerMode === 'string' && (data.timerMode === 'study' || data.timerMode === 'break')) {
-        timerMode = data.timerMode;
+        if (data.timerMode === timerMode) {
+          _timerModeLockUntil = 0;
+        } else if (fromCommand || Date.now() >= _timerModeLockUntil) {
+          timerMode = data.timerMode;
+          _timerModeLockUntil = 0;
+        }
       }
       const incomingTotal = (typeof data.totalSecs === 'number' && data.totalSecs > 0)
         ? data.totalSecs
