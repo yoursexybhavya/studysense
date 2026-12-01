@@ -1243,6 +1243,7 @@
       clearInterval(gatePollInterval);
       const gate = document.getElementById('deviceConnectModal');
       if (gate) gate.classList.add('hidden');
+      updateConnectionUI('local');
       let restored = [];
       try {
         const raw = localStorage.getItem('studysense_profiles');
@@ -1351,7 +1352,7 @@
       } else {
         showToast(`Welcome, ${name}! Your profile is ready.`);
       }
-      syncToCloud(true);
+      await syncToCloud(true);
     }
 
     async function resetToFirstTimeSetup() {
@@ -1369,6 +1370,8 @@
         localStorage.removeItem('studysense_active_id');
         localStorage.removeItem('studysense_esp_ip');
         localStorage.removeItem('studysense_user_id');
+        clearInterval(espPollInterval);
+        espPollInterval = null;
         document.getElementById('espIpInput').value = '192.168.4.1';
         const gateIp = document.getElementById('gateEspIpInput');
         if (gateIp) gateIp.value = '192.168.4.1';
@@ -1516,8 +1519,8 @@
       } else if (activeP) {
         showToast(`Switched to ${activeP.name}`);
       }
-      syncToCloud(true);
       switchTab('home');
+      await syncToCloud(true);
     }
 
     async function deleteProfile(id) {
@@ -1538,8 +1541,8 @@
       saveToStorage();
       loadProfileIntoApp(getActiveProfile());
       renderProfilesGrid();
-      syncToCloud(true);
       showToast(espConnected ? 'Profile deleted (ESP32 buzzer confirmed)' : 'Profile deleted');
+      await syncToCloud(true);
     }
 
     function renderProfilesGrid() {
@@ -1664,8 +1667,8 @@
       } else {
         showToast(`Created ${name}`);
       }
-      syncToCloud(true);
       switchTab('home');
+      await syncToCloud(true);
     }
 
     // --- 5. SETTINGS ---
@@ -1700,7 +1703,7 @@
       } else {
         showToast('Settings saved!');
       }
-      syncToCloud();
+      await syncToCloud();
     }
 
     // --- 6. TIMER ENGINE ---
@@ -1974,6 +1977,7 @@
       if (!espConnected || espTransport !== 'http' || location.protocol === 'https:') return;
       const ip = document.getElementById('espIpInput').value.trim();
       if (!ip) return;
+      ensureStudyWifiBoundForHttp();
       fetch(`http://${ip}/manual`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2000,7 +2004,6 @@
     }
 
     function manualHardwareToggle(target) {
-      const switchedToManual = autoMode;
       if (autoMode) {
         const cur = computeAutoLEDState(simDistance, simPresent);
         manualState = { green: cur.green, blue: cur.blue, red: cur.red, buzzer: false };
@@ -2011,8 +2014,8 @@
       if (target === 'buzzer' && manualState.buzzer) playBeep(580, 180);
       renderHardwareLEDs(manualState.green, manualState.blue, manualState.red, manualState.buzzer);
       sendManualPayload({ autoMode: false, toggle: target });
-      if (switchedToManual && espTransport === 'ble') {
-        sendBLECommand('MODE_MANUAL');
+      if (espTransport === 'ble') {
+        sendBLECommand('MANUAL:' + target);
       }
     }
 
@@ -2319,6 +2322,26 @@
       return out;
     }
 
+    function ensureStudyWifiBoundForHttp() {
+      if (espTransport === 'http' && window.StudySenseNative && typeof window.StudySenseNative.bindStudyWifi === 'function') {
+        try { window.StudySenseNative.bindStudyWifi(); } catch (e) {}
+      }
+    }
+
+    async function withInternetUnbound(fn) {
+      const shouldRestoreStudyWifi = espConnected && espTransport === 'http';
+      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
+        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
+      }
+      try {
+        return await fn();
+      } finally {
+        if (shouldRestoreStudyWifi && espConnected && espTransport === 'http') {
+          ensureStudyWifiBoundForHttp();
+        }
+      }
+    }
+
     async function saveProfileToESP32(profile, isSwitchOnly = false) {
       if (!espConnected || !profile) return false;
       const slot = clampInt(profile.espSlot, 0, 2, 0);
@@ -2334,9 +2357,7 @@
       const ip = (document.getElementById('espIpInput')?.value || '192.168.4.1').trim();
       if (!ip) return false;
       try {
-        if (window.StudySenseNative && typeof window.StudySenseNative.bindStudyWifi === 'function') {
-          window.StudySenseNative.bindStudyWifi();
-        }
+        ensureStudyWifiBoundForHttp();
         const url = isSwitchOnly ? `http://${ip}/config?profileIdx=${slot}` : `http://${ip}/config?profileIdx=${slot}`;
         const res = await fetch(url, {
           method: 'POST',
@@ -2361,7 +2382,9 @@
       }
       if (espTransport !== 'http' || location.protocol === 'https:') return false;
       const ip = (document.getElementById('espIpInput')?.value || '192.168.4.1').trim();
+      if (!ip) return false;
       try {
+        ensureStudyWifiBoundForHttp();
         const res = await fetch(`http://${ip}/profile/delete?profileIdx=${safeSlot}`, { method: 'POST' });
         if (res.ok) {
           const data = await res.json().catch(() => null);
@@ -2574,7 +2597,11 @@
         if (statusLabel) {
           if (st === 'STANDBY') statusLabel.innerText = timerMode === 'study' ? 'READY TO FOCUS' : 'REST & RECHARGE';
           else if (st === 'PAUSED') statusLabel.innerText = timerMode === 'study' ? 'PAUSED' : 'BREAK PAUSED';
-          else if (st === 'STUDYING') statusLabel.innerText = 'FOCUSING';
+          else if (st === 'STUDYING') {
+            if (data.continuousAlarm) statusLabel.innerText = 'ALERT ACTIVE';
+            else if (data.absenceWarning || (autoMode && !simPresent)) statusLabel.innerText = 'STUDENT AWAY (PAUSED)';
+            else statusLabel.innerText = 'FOCUSING';
+          }
           else if (st === 'BREAK') statusLabel.innerText = 'ON BREAK';
           else if (st === 'ALARM' || st === 'ABSENCE_ALERT') statusLabel.innerText = 'ALERT ACTIVE';
         }
@@ -2598,6 +2625,7 @@
       if (location.protocol === 'https:') return;
       espPollInterval = setInterval(async () => {
         if (!espConnected || espTransport !== 'http') return;
+        ensureStudyWifiBoundForHttp();
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 1400);
         try {
@@ -2739,6 +2767,7 @@
       if (espTransport !== 'http' || location.protocol === 'https:') return;
       const ip = document.getElementById('espIpInput').value.trim();
       if (!ip) return;
+      ensureStudyWifiBoundForHttp();
       fetch(`http://${ip}/timer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2788,9 +2817,6 @@
     }
 
     async function syncToCloud(silent = false) {
-      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
-        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
-      }
       const cloudIdInput = document.getElementById('cloudSyncIdInput');
       const inputId = (cloudIdInput?.value || '').trim();
       if (inputId && !isValidCloudId(inputId)) {
@@ -2812,15 +2838,17 @@
       };
 
       try {
-        const res = await fetch(`${getApiBase()}/api/sync`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-user-id': userId
-          },
-          body: JSON.stringify(payload)
+        await withInternetUnbound(async () => {
+          const res = await fetch(`${getApiBase()}/api/sync`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-user-id': userId
+            },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const statusEl = document.getElementById('cloudSyncStatus');
         if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-check text-emerald-400 mr-1"></i> Synced to Cloud';
         if (!silent) showToast('Data backed up to cloud!');
@@ -2832,9 +2860,6 @@
     }
 
     async function restoreFromCloud(customUserId) {
-      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
-        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
-      }
       const syncId = (
         (typeof customUserId === 'string' ? customUserId : '') ||
         document.getElementById('cloudSyncIdInput')?.value ||
@@ -2852,13 +2877,15 @@
       }
 
       try {
-        const res = await fetch(`${getApiBase()}/api/sync?userId=${encodeURIComponent(syncId)}`, {
-          method: 'GET',
-          headers: { 'x-user-id': syncId },
-          cache: 'no-store'
+        const json = await withInternetUnbound(async () => {
+          const res = await fetch(`${getApiBase()}/api/sync?userId=${encodeURIComponent(syncId)}`, {
+            method: 'GET',
+            headers: { 'x-user-id': syncId },
+            cache: 'no-store'
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await res.json();
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
         if (!json || !json.exists || !json.data || !Array.isArray(json.data.profiles) || json.data.profiles.length === 0) {
           showToast('No cloud backup found for that Sync ID', true);
           return false;
@@ -2887,8 +2914,41 @@
 
         loadProfileIntoApp(getActiveProfile());
         renderProfilesGrid();
-        if (espConnected && getActiveProfile()) {
-          await saveProfileToESP32(getActiveProfile(), false);
+        if (espConnected) {
+          const activeP = getActiveProfile();
+          const candidates = cleaned.slice(0, 3);
+          if (activeP && !candidates.some((p) => p.id === activeP.id)) {
+            candidates[candidates.length - 1] = activeP;
+          }
+          const usedSlots = new Set();
+          candidates.forEach((p) => {
+            if (typeof p.espSlot === 'number' && Number.isInteger(p.espSlot) && p.espSlot >= 0 && p.espSlot < 3 && !usedSlots.has(p.espSlot)) {
+              usedSlots.add(p.espSlot);
+            } else {
+              p.espSlot = undefined;
+            }
+          });
+          const slotsToPush = [];
+          candidates.forEach((p) => {
+            if (p.espSlot === undefined) {
+              for (let s = 0; s < 3; s++) {
+                if (!usedSlots.has(s)) {
+                  p.espSlot = s;
+                  usedSlots.add(s);
+                  break;
+                }
+              }
+            }
+            if (!activeP || p.id !== activeP.id) {
+              slotsToPush.push(p);
+            }
+          });
+          if (activeP) slotsToPush.push(activeP);
+          saveToStorage();
+          _lastEspProfilesSig = '';
+          for (const prof of slotsToPush) {
+            await saveProfileToESP32(prof, false);
+          }
         }
         const statusEl = document.getElementById('cloudSyncStatus');
         if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-arrow-down text-emerald-400 mr-1"></i> Restored from Cloud';
@@ -2913,9 +2973,6 @@
     }
 
     async function checkAppUpdates() {
-      if (window.StudySenseNative && typeof window.StudySenseNative.unbindStudyWifi === 'function') {
-        try { window.StudySenseNative.unbindStudyWifi(); } catch (e) {}
-      }
       const versionEl = document.getElementById('appVersionText');
       if (window.StudySenseNative && typeof window.StudySenseNative.checkForUpdates === 'function') {
         showToast('Checking native app updates...');
@@ -2929,9 +2986,11 @@
 
       showToast('Checking for updates...');
       try {
-        const res = await fetch(`${getApiBase()}/version.json?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const info = await res.json();
+        const info = await withInternetUnbound(async () => {
+          const res = await fetch(`${getApiBase()}/version.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await res.json();
+        });
         const remoteCode = Number(info.versionCode || 0);
         const remoteName = String(info.versionName || APP_VERSION_NAME);
         const isNewer = remoteCode > APP_VERSION_CODE || compareSemver(remoteName, APP_VERSION_NAME) > 0;

@@ -175,7 +175,7 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private boolean bindStudyWifiNetwork() {
+    private synchronized boolean bindStudyWifiNetwork() {
         if (connectivityManager == null) return false;
         for (Network net : connectivityManager.getAllNetworks()) {
             if (isStudySoftApNetwork(net)) {
@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private void unbindStudyWifiNetwork() {
+    private synchronized void unbindStudyWifiNetwork() {
         if (connectivityManager != null && studyWifiBound) {
             connectivityManager.bindProcessToNetwork(null);
             studyWifiBound = false;
@@ -232,7 +232,6 @@ public class MainActivity extends Activity {
     private class StudySenseNativeBridge {
         @JavascriptInterface
         public void checkForUpdates() {
-            unbindStudyWifiNetwork();
             runUpdateCheck(false);
         }
 
@@ -303,10 +302,11 @@ public class MainActivity extends Activity {
     private void runUpdateCheck(final boolean silent) {
         if (updateCheckInFlight) return;
         updateCheckInFlight = true;
+        final boolean wasBound = studyWifiBound;
 
         new Thread(() -> {
             try {
-                if (studyWifiBound) unbindStudyWifiNetwork();
+                if (wasBound) unbindStudyWifiNetwork();
                 UpdateMetadata meta = fetchUpdateMetadata();
                 if (meta == null || meta.apkUrl == null || !meta.apkUrl.startsWith("https://")) {
                     if (!silent) {
@@ -325,6 +325,7 @@ public class MainActivity extends Activity {
                     notifyWebToast("You are on the latest version (" + currentName + ")", false);
                 }
             } finally {
+                if (wasBound) bindStudyWifiNetwork();
                 updateCheckInFlight = false;
             }
         }).start();

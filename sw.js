@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studysense-pwa-v7';
+const CACHE_NAME = 'studysense-pwa-v8';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -36,7 +36,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/status' ||
     url.pathname === '/config' ||
     url.pathname === '/timer' ||
-    url.pathname === '/manual'
+    url.pathname === '/manual' ||
+    url.pathname === '/connect' ||
+    url.pathname === '/disconnect' ||
+    url.pathname === '/profile/delete'
   ) {
     return;
   }

@@ -160,7 +160,10 @@ function sanitizeProfiles(rawProfiles) {
     }
     usedIds.add(safeId);
     const nameStr = typeof p.name === 'string' ? p.name.trim().slice(0, 40) : '';
-    return {
+    const espSlot = (typeof p.espSlot === 'number' && Number.isInteger(p.espSlot) && p.espSlot >= 0 && p.espSlot < 3)
+      ? p.espSlot
+      : undefined;
+    const sanitized = {
       id: safeId,
       name: nameStr || 'Student',
       color: typeof p.color === 'string' && /^bg-[a-z0-9-]+$/.test(p.color) ? p.color : 'bg-cyan-600',
@@ -172,6 +175,8 @@ function sanitizeProfiles(rawProfiles) {
       led: typeof p.led === 'boolean' ? p.led : true,
       todayStudied: clampNumber(p.todayStudied, 0, 1440, 0)
     };
+    if (espSlot !== undefined) sanitized.espSlot = espSlot;
+    return sanitized;
   });
 }
 
