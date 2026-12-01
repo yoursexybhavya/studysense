@@ -247,6 +247,12 @@ void markDeviceConnected(const char* source) {
 
 void publishBleStatus(bool notifyClient) {
   if (!pStatusChar) return;
+  bool ledG = false, ledB = false, ledR = false;
+  updateLEDs(ledG, ledB, ledR);
+  bool buzzNow = (!isAutoMode && manualOverrideActive)
+                 ? manualBuzzerOn
+                 : (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && profiles[activeProfileIdx].buzzerEnabled);
+
   StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
   doc["p"] = activeProfileIdx;
   doc["s"] = getStateString(currentState);
@@ -259,8 +265,12 @@ void publishBleStatus(bool notifyClient) {
   doc["am"] = isAutoMode ? 1 : 0;
   doc["c"] = appConnected ? 1 : 0;
   doc["pc"] = countConfiguredProfiles();
+  doc["lg"] = ledG ? 1 : 0;
+  doc["lb"] = ledB ? 1 : 0;
+  doc["lr"] = ledR ? 1 : 0;
+  doc["bz"] = buzzNow ? 1 : 0;
 
-  char buf[220];
+  char buf[260];
   size_t len = serializeJson(doc, buf, sizeof(buf));
   pStatusChar->setValue((uint8_t*)buf, len);
   if (notifyClient && bleClientConnected) {
@@ -687,23 +697,52 @@ void handleShortButtonPress() {
     return;
   }
 
+  // MANUAL MODE: Physical short press cycles Green (Study) -> Red (Manual Alert) -> Blue (Standby) standalone
+  if (!isAutoMode) {
+    userPausedInAuto = false;
+    if (manualOverrideActive) {
+      // From Red/Manual LED override -> Blue Standby
+      manualOverrideActive = false;
+      manualBuzzerOn = false;
+      setTimerForState(STATE_IDLE);
+    } else if (currentState == STATE_STUDY) {
+      // From Green (Study) -> Red LED Test/Hold
+      manualLedGreen = false;
+      manualLedBlue  = false;
+      manualLedRed   = true;
+      manualOverrideActive = true;
+      currentState = STATE_PAUSED;
+    } else {
+      // From Blue (Standby/Paused/Break) -> Green (Active Study)
+      manualOverrideActive = false;
+      setTimerForState(STATE_STUDY);
+      lastPresenceSeenMs = millis();
+      studentPresent = true;
+      lastSecondTickMs = millis();
+    }
+    {
+      bool g, b, r;
+      updateLEDs(g, b, r);
+    }
+    triggerBuzzer(1, 80, 50);
+    bleNotifyPending = true;
+    publishBleStatus(bleClientConnected);
+    return;
+  }
+
   if (!appConnected) {
-    Serial.println("[BTN] Ignored start/resume while waiting for app connection");
+    Serial.println("[BTN] Ignored start/resume in Auto Mode while waiting for app connection (Hold >=0.7s for Manual)");
     triggerBuzzer(1, 40, 40);
     return;
   }
 
-  // NORMAL JOURNEY STAGES:
+  // AUTO MODE NORMAL JOURNEY STAGES:
   if (currentState == STATE_IDLE) {
     userPausedInAuto = false;
     if (isBreakSession) {
       setTimerForState(STATE_BREAK);
     } else {
       setTimerForState(STATE_STUDY);
-      if (!isAutoMode) {
-        lastPresenceSeenMs = millis();
-        studentPresent = true;
-      }
     }
     lastSecondTickMs = millis();
     triggerBuzzer(1, 80, 50);
@@ -716,10 +755,6 @@ void handleShortButtonPress() {
     // Stage 3: From Paused (Blue) -> Resume Study/Break, same remaining time
     userPausedInAuto = false;
     currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
-    if (currentState == STATE_STUDY && !isAutoMode) {
-      lastPresenceSeenMs = millis();
-      studentPresent = true;
-    }
     lastSecondTickMs = millis();
     triggerBuzzer(1, 80, 50);
   } else if (currentState == STATE_BREAK) {
@@ -727,6 +762,10 @@ void handleShortButtonPress() {
     userPausedInAuto = false;
     setTimerForState(STATE_IDLE);
     triggerBuzzer(1, 80, 50);
+  }
+  {
+    bool g, b, r;
+    updateLEDs(g, b, r);
   }
   bleNotifyPending = true;
 }
@@ -736,9 +775,18 @@ void handleLongButtonPress() {
   isAutoMode = !isAutoMode;
   userPausedInAuto = false;
   clearSensorAlerts();
+  manualOverrideActive = false;
+  manualBuzzerOn = false;
   if (isAutoMode) {
-    manualOverrideActive = false;
-    manualBuzzerOn = false;
+    if (!appConnected) {
+      setTimerForState(STATE_IDLE);
+    }
+  } else {
+    // Switching into Manual Mode immediately lights Green (Manual Study) so change is unmistakable
+    setTimerForState(STATE_STUDY);
+    lastPresenceSeenMs = millis();
+    studentPresent = true;
+    lastSecondTickMs = millis();
   }
   saveSystemStateToPrefs();
   {
@@ -796,8 +844,8 @@ void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed) {
     outGreen = manualLedGreen;
     outBlue  = manualLedBlue;
     outRed   = manualLedRed;
-  } else if (!appConnected || currentState == STATE_IDLE || currentState == STATE_PAUSED || currentState == STATE_BREAK) {
-    // Disconnected / Standby / Paused / Break: BLUE LED ON
+  } else if ((isAutoMode && !appConnected) || currentState == STATE_IDLE || currentState == STATE_PAUSED || currentState == STATE_BREAK) {
+    // Auto Standby / Paused / Break: BLUE LED ON
     outBlue  = true;
     outGreen = false;
     outRed   = false;
@@ -1938,8 +1986,8 @@ void loop() {
     updateLEDs(g, b, r);
   }
 
-  // Keep unconnected board in Standby (never stuck in Green LED STATE_STUDY)
-  if (!appConnected && !manualOverrideActive && currentState != STATE_IDLE) {
+  // Keep unconnected board in Standby when in Auto Mode (never stuck in Green LED STATE_STUDY)
+  if (!appConnected && isAutoMode && currentState != STATE_IDLE) {
     clearSensorAlerts();
     setTimerForState(STATE_IDLE);
     bleNotifyPending = true;

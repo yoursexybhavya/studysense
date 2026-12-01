@@ -2278,6 +2278,18 @@
           if (obj.pc !== undefined && out.profileCount === undefined) {
             out.profileCount = Number(obj.pc);
           }
+          if (obj.lg !== undefined && out.ledGreen === undefined) {
+            out.ledGreen = typeof obj.lg === 'boolean' ? obj.lg : Number(obj.lg) === 1;
+          }
+          if (obj.lb !== undefined && out.ledBlue === undefined) {
+            out.ledBlue = typeof obj.lb === 'boolean' ? obj.lb : Number(obj.lb) === 1;
+          }
+          if (obj.lr !== undefined && out.ledRed === undefined) {
+            out.ledRed = typeof obj.lr === 'boolean' ? obj.lr : Number(obj.lr) === 1;
+          }
+          if (obj.bz !== undefined && out.buzzerActive === undefined) {
+            out.buzzerActive = typeof obj.bz === 'boolean' ? obj.bz : Number(obj.bz) === 1;
+          }
           if (!out.timerMode && typeof out.stateStr === 'string') {
             const st = out.stateStr.trim().toUpperCase();
             if (st === 'BREAK') out.timerMode = 'break';
