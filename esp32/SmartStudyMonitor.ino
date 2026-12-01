@@ -101,7 +101,7 @@ UserProfile profiles[3] = {
 };
 
 uint8_t activeProfileIdx = 0; // 0, 1, or 2
-bool isAutoMode = false;      // Manual Mode by default (Standby on boot)
+bool isAutoMode = true;       // Auto Mode by default (sensors gate Green LED & presence alerts)
 bool manualOverrideActive = false;
 bool manualLedGreen = false;
 bool manualLedBlue  = true;
@@ -642,6 +642,12 @@ void handleShortButtonPress() {
     return;
   }
 
+  if (!appConnected) {
+    Serial.println("[BTN] Ignored start/resume while waiting for app connection");
+    triggerBuzzer(1, 40, 40);
+    return;
+  }
+
   // NORMAL JOURNEY STAGES:
   if (currentState == STATE_IDLE) {
     userPausedInAuto = false;
@@ -743,8 +749,8 @@ void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed) {
     outGreen = manualLedGreen;
     outBlue  = manualLedBlue;
     outRed   = manualLedRed;
-  } else if (currentState == STATE_IDLE || currentState == STATE_PAUSED || currentState == STATE_BREAK) {
-    // Standby / Paused / Break: BLUE LED ON
+  } else if (!appConnected || currentState == STATE_IDLE || currentState == STATE_PAUSED || currentState == STATE_BREAK) {
+    // Disconnected / Standby / Paused / Break: BLUE LED ON
     outBlue  = true;
     outGreen = false;
     outRed   = false;
@@ -769,8 +775,13 @@ void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed) {
       outRed   = false;
       outGreen = false;
       outBlue  = false;
+    } else if (isAutoMode && !studentPresent) {
+      // Never light Green LED in Auto Mode while nobody is present
+      outBlue  = true;
+      outGreen = false;
+      outRed   = false;
     } else {
-      // Optimal studying: GREEN LED ON!
+      // Optimal studying with active connection & presence: GREEN LED ON!
       outGreen = true;
       outBlue  = false;
       outRed   = false;
@@ -863,7 +874,13 @@ void loadAllProfilesFromPrefs() {
   if (!prefs.begin("studymon", false)) return;
   activeProfileIdx = prefs.getUChar("activeIdx", 0);
   if (activeProfileIdx >= 3) activeProfileIdx = 0;
-  isAutoMode = prefs.getBool("autoMode", false);
+  if (!prefs.getBool("autoModeV3", false)) {
+    isAutoMode = true;
+    prefs.putBool("autoMode", true);
+    prefs.putBool("autoModeV3", true);
+  } else {
+    isAutoMode = prefs.getBool("autoMode", true);
+  }
 
   for (uint8_t i = 0; i < 3; i++) {
     String prefix = "p" + String(i) + "_";
@@ -1846,6 +1863,13 @@ void loop() {
     blueFlickerEdges--;
     bool g, b, r;
     updateLEDs(g, b, r);
+  }
+
+  // Keep unconnected board in Standby (never stuck in Green LED STATE_STUDY)
+  if (!appConnected && !manualOverrideActive && currentState != STATE_IDLE) {
+    clearSensorAlerts();
+    setTimerForState(STATE_IDLE);
+    bleNotifyPending = true;
   }
 
   // Return to waiting standby if both BLE and SoftAP clients have disconnected past timeout

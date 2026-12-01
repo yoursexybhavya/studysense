@@ -2445,7 +2445,7 @@
       if (!silent) setGateLog(`Connecting to http://${ip}/connect ...`);
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), silent ? 1500 : 2500);
+      const timeout = setTimeout(() => controller.abort(), silent ? 2500 : 6000);
       try {
         const res = optionalProfileToSave
           ? await fetch(`http://${ip}/config`, {
@@ -2454,7 +2454,7 @@
               body: JSON.stringify(getPayloadObject(optionalProfileToSave)),
               signal: controller.signal
             })
-          : await fetch(`http://${ip}/connect`, { method: 'POST', signal: controller.signal });
+          : await fetch(`http://${ip}/connect`, { method: 'GET', signal: controller.signal });
         clearTimeout(timeout);
         if (!res.ok) {
           if (!silent) setGateLog(`ESP32 returned HTTP ${res.status}`);

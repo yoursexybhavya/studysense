@@ -237,7 +237,9 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
                 }
             }
             self.emitState("connected", detail: peripheral.name ?? "StudyMonitor")
-            self.write("REQ_SYNC")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.write("REQ_SYNC")
+            }
         }
     }
 
