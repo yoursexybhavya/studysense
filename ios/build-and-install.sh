@@ -15,6 +15,7 @@ mkdir -p "$IOS_DIR/Sources/Resources/www"
 cp "$PROJECT_ROOT/index.html" "$IOS_DIR/Sources/Resources/www/index.html"
 cp "$PROJECT_ROOT/manifest.json" "$IOS_DIR/Sources/Resources/www/manifest.json"
 cp "$PROJECT_ROOT/icon.svg" "$IOS_DIR/Sources/Resources/www/icon.svg"
+cp "$PROJECT_ROOT/sw.js" "$IOS_DIR/Sources/Resources/www/sw.js"
 
 echo "⚙️  Step 2: Generating Xcode project..."
 cd "$IOS_DIR"

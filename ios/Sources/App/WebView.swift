@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 struct WebView: UIViewRepresentable {
@@ -7,12 +8,6 @@ struct WebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        // Clear all stale cache and website data from old Vercel URL
-        WKWebsiteDataStore.default().removeData(
-            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-            modifiedSince: Date.distantPast
-        ) { }
-
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -46,12 +41,13 @@ struct WebView: UIViewRepresentable {
         configuration.userContentController = contentController
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.uiDelegate = context.coordinator
         webView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
         webView.isOpaque = false
         webView.scrollView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "StudySense-iOS/1.2 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+        webView.customUserAgent = "StudySense-iOS/1.2.1 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
 
         // Strictly locate and load local bundled index.html
         let localUrl: URL? = Bundle.main.url(forResource: "index", withExtension: "html")
@@ -61,7 +57,6 @@ struct WebView: UIViewRepresentable {
             print("📱 StudySense: Loading local bundled app from \(url.path)")
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         } else {
-            // Self-contained emergency fallback if bundle resource is missing
             let errorHtml = "<html><body style='background:#0b0f19;color:white;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;'><h2>Error: index.html missing from bundle</h2></body></html>"
             webView.loadHTMLString(errorHtml, baseURL: nil)
         }
@@ -71,13 +66,74 @@ struct WebView: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
-    class Coordinator: NSObject, WKScriptMessageHandler {
+    class Coordinator: NSObject, WKScriptMessageHandler, WKUIDelegate {
         private let impactGenerator = UIImpactFeedbackGenerator(style: .medium)
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == "haptic" else { return }
             impactGenerator.prepare()
             impactGenerator.impactOccurred()
+        }
+
+        private func topPresenter() -> UIViewController? {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let keyWindow = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
+            var vc = keyWindow?.rootViewController
+            while let presented = vc?.presentedViewController {
+                vc = presented
+            }
+            return vc
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptAlertPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor () -> Void
+        ) {
+            guard let presenter = topPresenter() else {
+                completionHandler()
+                return
+            }
+            let alert = UIAlertController(title: "StudySense", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptConfirmPanelWithMessage message: String,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (Bool) -> Void
+        ) {
+            guard let presenter = topPresenter() else {
+                completionHandler(false)
+                return
+            }
+            let alert = UIAlertController(title: "StudySense", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            runJavaScriptTextInputPanelWithPrompt prompt: String,
+            defaultText: String?,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor (String?) -> Void
+        ) {
+            guard let presenter = topPresenter() else {
+                completionHandler(nil)
+                return
+            }
+            let alert = UIAlertController(title: "StudySense", message: prompt, preferredStyle: .alert)
+            alert.addTextField { tf in tf.text = defaultText }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
+                completionHandler(alert.textFields?.first?.text)
+            })
+            presenter.present(alert, animated: true)
         }
     }
 }

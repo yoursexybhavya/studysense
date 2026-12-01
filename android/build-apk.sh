@@ -13,6 +13,9 @@ mkdir -p "$BUILD_DIR/compiled-res" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD
 
 # Bundle the exact same web app inside the Android APK
 cp "$ROOT_DIR/index.html" "$BUILD_DIR/assets/index.html"
+cp "$ROOT_DIR/manifest.json" "$BUILD_DIR/assets/manifest.json"
+cp "$ROOT_DIR/sw.js" "$BUILD_DIR/assets/sw.js"
+cp "$ROOT_DIR/icon.svg" "$BUILD_DIR/assets/icon.svg"
 
 # 1. Compile Android resources
 "$BUILD_TOOLS/aapt2" compile --dir "$ANDROID_DIR/res" -o "$BUILD_DIR/compiled-res/resources.zip"
@@ -30,7 +33,7 @@ cp "$ROOT_DIR/index.html" "$BUILD_DIR/assets/index.html"
 javac --release 11 \
   -cp "$PLATFORM_JAR" \
   -d "$BUILD_DIR/classes" \
-  "$ANDROID_DIR/src/com/studysense/app/MainActivity.java" \
+  "$ANDROID_DIR/src/com/studysense/app/"*.java \
   "$BUILD_DIR/gen/com/studysense/app/R.java"
 
 # 4. Convert .class files to classes.dex (space-safe)

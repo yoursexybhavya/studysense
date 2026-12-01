@@ -1,17 +1,32 @@
 /*
  * ======================================================================================
- * Project: StudySense / Smart Study Behaviour Monitor
- * Target:  ESP32 (Arduino C++)
- * Generated via: Arena AI (gemini-4-argon-high)
+ * Project: StudySense / Smart Study Monitor (Edge IoT Firmware v3.0)
+ * Target:  ESP32 DevKit (Dual-Core Xtensa LX6 @ 240MHz)
+ * Architecture: Non-blocking FreeRTOS loop, Multi-Sensor Fusion, Dual-Tier Alert Engine
  *
- * Features:
- *  - Hardware: PIR (GPIO 27), HC-SR04 (TRIG 13, ECHO 14), Button (GPIO 22),
- *              Active Buzzer (GPIO 23), Green LED (26), Blue LED (25), Red LED (33)
- *  - Wi-Fi SoftAP: SSID "StudyMonitor", Pass "study1234", Static IP 192.168.4.1
- *  - BLE Peripheral: Device Name "StudyMonitor" (Live JSON Telemetry + Command Input)
- *  - NVS Storage (Preferences): 3 Persistent User Profiles + Active Mode Persistence
- *  - Modes: AUTO Mode (presence-triggered timer) & MANUAL Mode (button/app-triggered)
- *  - Offline Responsive Web Dashboard served directly at http://192.168.4.1/
+ * Hardware Pinout (Matches Physical Breadboard):
+ *  - PIR Motion Sensor:    GPIO 27
+ *  - HC-SR04 TRIG:         GPIO 13
+ *  - HC-SR04 ECHO:         GPIO 14 (via 1kΩ/2kΩ voltage divider to 3.3V)
+ *  - Push Button:          GPIO 22 (Active LOW, internal INPUT_PULLUP)
+ *  - Active Buzzer:        GPIO 23 (via BC547 NPN transistor driver)
+ *  - Green LED:            GPIO 26 (Study Active / Good Posture)
+ *  - Blue LED:             GPIO 25 (Standby / Pause / Break Indicator)
+ *  - Red LED:              GPIO 33 (Posture Warning & Absence Alarm)
+ *
+ * Behavioral Engine (Smart Journey Upgrades):
+ *  1. Power-On: BLUE LED glows first (Standby). Starts in Manual Mode by default.
+ *     Student must press the physical button to begin study.
+ *  2. Button Tap (Normal): Toggle Study (Green ON) / Pause (Blue ON).
+ *  3. Smart Fusion: PIR body movement + Ultrasonic distance eliminates false alarms
+ *     from small static objects (cups, books, stationery).
+ *  4. Posture Alert (Tier 1): If student leans < minPostureCm (<30cm), RED glows for
+ *     exactly 3 seconds with a beep, then turns OFF waiting for clearance back to safe range.
+ *  5. Absence Alarm (Tier 2): If student walks away during study:
+ *     - RED glows 5 seconds (study timer paused, remaining time preserved).
+ *     - 3 seconds grace period.
+ *     - CONTINUOUS BUZZER + RED LED until student returns OR taps button!
+ *  6. Single Button Tap during alarm immediately STOPS buzzer & resumes study session!
  * ======================================================================================
  */
 
@@ -22,16 +37,18 @@
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
+#include <ArduinoJson.h>
 
 // ======================= 1. HARDWARE PIN DEFINITIONS =======================
 constexpr uint8_t PIN_PIR       = 27;
 constexpr uint8_t PIN_TRIG      = 13;
-constexpr uint8_t PIN_ECHO      = 14; // Via 5V -> 3.3V voltage divider
+constexpr uint8_t PIN_ECHO      = 14; // Via 1k/2k voltage divider
 constexpr uint8_t PIN_BUTTON    = 22; // Active LOW (INPUT_PULLUP)
-constexpr uint8_t PIN_BUZZER    = 23; // Active Buzzer (HIGH = ON)
-constexpr uint8_t PIN_LED_GREEN = 26; // Study Active / Good Posture
-constexpr uint8_t PIN_LED_BLUE  = 25; // Break / Standby
-constexpr uint8_t PIN_LED_RED   = 33; // Posture Warning / Alert
+constexpr uint8_t PIN_BUZZER    = 23; // Active Buzzer (BC547 base)
+constexpr uint8_t PIN_LED_GREEN = 26; // Green LED (Optimal Study)
+constexpr uint8_t PIN_LED_BLUE  = 25; // Blue LED (Standby / Break)
+constexpr uint8_t PIN_LED_RED   = 33; // Red LED (Posture / Absence Alert)
+constexpr uint8_t PIN_ONBOARD_LED = 2; // Onboard ESP32 Blue LED (Heartbeat / Diagnostic)
 
 // ======================= 2. WI-FI & BLE CONFIGURATION ======================
 const char* AP_SSID = "StudyMonitor";
@@ -54,60 +71,97 @@ BLECharacteristic* pStatusChar = nullptr;
 BLECharacteristic* pCommandChar = nullptr;
 bool bleClientConnected = false;
 
-// ======================= 3. DATA STRUCTURES & STATE ========================
+// ======================= 3. USER PROFILE STRUCTURE ========================
 struct UserProfile {
   String name;
-  uint16_t studyMins;       // Target study session duration (minutes)
-  uint16_t breakMins;       // Target break session duration (minutes)
-  uint16_t minPostureCm;    // Minimum safe eye/desk distance (cm)
-  uint16_t maxPresenceCm;   // Maximum desk presence distance (cm)
-  bool buzzerEnabled;       // Enable/disable buzzer reminders
-  uint32_t studiedSecsToday;// Accumulated study time (seconds)
+  uint16_t studyMins;       // Study duration (minutes)
+  uint16_t breakMins;       // Break duration (minutes)
+  uint16_t minPostureCm;    // Minimum safe posture distance (cm)
+  uint16_t maxPresenceCm;   // Maximum desk distance for human presence (cm)
+  bool postureAlertEnabled; // Ultrasonic posture alert toggle
+  bool buzzerEnabled;       // Buzzer alert toggle
+  bool ledEnabled;          // Status LEDs toggle
+  uint32_t studiedSecsToday;// Accumulated study seconds
 };
 
-// 3 Stored User Profiles
 UserProfile profiles[3] = {
-  {"Student 1", 25, 5,  30, 85, true, 0},
-  {"Student 2", 45, 10, 35, 85, true, 0},
-  {"Student 3", 30, 5,  25, 85, true, 0}
+  {"Student", 25, 5, 30, 85, true, true, true, 0},
+  {"Profile 2", 25, 5, 30, 85, true, true, true, 0},
+  {"Profile 3", 25, 5, 30, 85, true, true, true, 0}
 };
 
 uint8_t activeProfileIdx = 0; // 0, 1, or 2
-bool isAutoMode = true;       // true = AUTO mode, false = MANUAL mode
+bool isAutoMode = false;      // Manual Mode by default (Standby on boot)
+bool manualOverrideActive = false;
+bool manualLedGreen = false;
+bool manualLedBlue  = true;
+bool manualLedRed   = false;
+bool manualBuzzerOn = false;
 
+// Session States
 enum SessionState {
-  STATE_IDLE = 0,
-  STATE_STUDY,
-  STATE_PAUSED,
-  STATE_BREAK
+  STATE_IDLE = 0,   // Power-on / Standby (Blue LED)
+  STATE_STUDY,      // Active studying (Green LED)
+  STATE_PAUSED,     // Manually paused (Blue LED)
+  STATE_BREAK       // Break time (Blue LED)
 };
 
 SessionState currentState = STATE_IDLE;
+bool isBreakSession = false;
 uint32_t remainingSeconds = 25 * 60;
 uint32_t totalSessionSeconds = 25 * 60;
+volatile bool bleNotifyPending = false;
 
-// Live Sensor & Alert Variables
-float liveDistanceCm = 45.0;
+// ======================= 4. SMART ALERT STATE MACHINES =====================
+// Alert Tier 1: Posture Warning (Slouching / Too Close)
+enum PostureState {
+  POSTURE_NORMAL = 0,
+  POSTURE_WARNING_ACTIVE,    // RED LED ON for 3 seconds + alert beep
+  POSTURE_WAITING_CLEARANCE  // RED LED OFF, waiting for safe distance clearance
+};
+PostureState postureState = POSTURE_NORMAL;
+unsigned long postureWarningStartMs = 0;
+unsigned long badPostureDebounceMs  = 0;
+unsigned long safeDistanceClearMs   = 0;
+
+// Alert Tier 2: Absence Warning & Continuous Alarm (Left Desk)
+enum AbsenceState {
+  ABSENCE_NORMAL = 0,
+  ABSENCE_STAGE_WARNING,     // RED LED ON for 5 seconds (study timer paused)
+  ABSENCE_STAGE_GRACE,       // 3 seconds extra grace period
+  ABSENCE_CONTINUOUS_ALARM   // Continuous buzzer & RED LED until returned or button pressed
+};
+AbsenceState absenceState = ABSENCE_NORMAL;
+unsigned long absenceStageStartMs = 0;
+
+// Live Sensor Readings
+float liveDistanceCm = 45.0f;
 bool livePirMotion = false;
 bool studentPresent = false;
-bool postureAlertActive = false;
 
 // Timing Trackers (Non-blocking millis)
 unsigned long lastSensorReadMs   = 0;
 unsigned long lastSecondTickMs   = 0;
 unsigned long lastPresenceSeenMs = 0;
-unsigned long badPostureStartMs  = 0;
-unsigned long lastPostureBeepMs  = 0;
+unsigned long lastPirMotionMs    = 0;
 unsigned long lastBleNotifyMs    = 0;
 
-constexpr unsigned long PRESENCE_TIMEOUT_MS = 12000; // 12s grace period before auto-pause
-constexpr unsigned long POSTURE_DEBOUNCE_MS = 1500;  // 1.5s leaning close triggers alert
+constexpr unsigned long SENSOR_INTERVAL_MS = 80; // High speed 12.5Hz sampling
 
-// Button Debounce & Long-Press State
-bool lastBtnReading = HIGH;
-bool btnState = HIGH;
-unsigned long btnPressStartMs = 0;
-bool longPressHandled = false;
+// Button Debounce & Timing (Non-blocking state integration)
+constexpr unsigned long BTN_DEBOUNCE_MS   = 30;
+constexpr unsigned long BTN_LONG_PRESS_MS = 1000;
+
+struct ButtonDebouncer {
+  bool lastRawReading        = HIGH;
+  bool stableState           = HIGH;
+  unsigned long lastEdgeMs   = 0;
+  unsigned long pressStartMs = 0;
+  bool longPressHandled      = false;
+};
+
+ButtonDebouncer btnDebouncer;
+bool userPausedInAuto = false;
 
 // Non-Blocking Active Buzzer Engine
 struct BuzzerJob {
@@ -118,365 +172,185 @@ struct BuzzerJob {
   unsigned long lastToggleMs = 0;
 } buzzer;
 
-// ======================= 4. FORWARD DECLARATIONS ===========================
-void loadAllProfilesFromPrefs();
-void saveProfileToPrefs(uint8_t idx);
-void saveSystemStateToPrefs();
-void selectProfile(uint8_t idx);
-void triggerBuzzer(uint8_t count, uint16_t onMs, uint16_t offMs);
+// Forward Declarations
+void triggerBuzzer(uint8_t beeps, uint16_t onMs, uint16_t offMs);
 void updateBuzzerEngine();
-void setTimerForState(SessionState newState);
 void handleShortButtonPress();
-void toggleOperatingMode();
-String buildStatusJson();
+void handleLongButtonPress();
+void setTimerForState(SessionState newState);
+void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed);
+void saveProfileToPrefs(uint8_t idx);
+void loadAllProfilesFromPrefs();
+void saveSystemStateToPrefs();
+void setupWebServer();
+void sendCorsHeaders();
+float readUltrasonicCm();
+const char* getStateString(SessionState s);
+void publishBleStatus(bool notifyClient);
+void clearSensorAlerts();
+bool isLegacyDummyName(const String& n);
+bool isDefaultSlotName(uint8_t idx, const String& n);
+String truncateUtf8(const String& s, size_t maxBytes);
+uint8_t stepButtonDebouncer(ButtonDebouncer& b, bool rawReading, unsigned long now);
 
-// ======================= 5. EMBEDDED HTML DASHBOARD ========================
-const char INDEX_HTML[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
-<title>StudyMonitor – Smart ESP32 Dashboard</title>
-<style>
-  :root {
-    --bg: #0f172a; --card: #1e293b; --border: #334155;
-    --text: #f8fafc; --muted: #94a3b8;
-    --cyan: #06b6d4; --green: #10b981; --blue: #3b82f6; --red: #f43f5e; --amber: #f59e0b;
+// ======================= 5. BLE SERVER & COMMAND CALLBACKS =================
+void publishBleStatus(bool notifyClient) {
+  if (!pStatusChar) return;
+  StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
+  doc["p"] = activeProfileIdx;
+  doc["s"] = getStateString(currentState);
+  doc["t"] = remainingSeconds;
+  doc["d"] = (int)roundf(liveDistanceCm);
+  doc["pir"] = studentPresent ? 1 : 0;
+  doc["al"] = (isAutoMode && (postureState == POSTURE_WARNING_ACTIVE || absenceState == ABSENCE_CONTINUOUS_ALARM)) ? 1 : 0;
+  doc["m"] = (currentState == STATE_BREAK || isBreakSession) ? "break" : "study";
+  doc["r"] = (currentState == STATE_STUDY || currentState == STATE_BREAK) ? 1 : 0;
+  doc["am"] = isAutoMode ? 1 : 0;
+
+  char buf[160];
+  size_t len = serializeJson(doc, buf, sizeof(buf));
+  pStatusChar->setValue((uint8_t*)buf, len);
+  if (notifyClient && bleClientConnected) {
+    pStatusChar->notify();
+    lastBleNotifyMs = millis();
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { background: var(--bg); color: var(--text); padding: 14px; max-width: 540px; margin: 0 auto; }
-  .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
-  .title h1 { font-size: 1.2rem; font-weight: 700; color: #fff; }
-  .title p { font-size: 0.75rem; color: var(--muted); }
-  .badge { padding: 5px 10px; border-radius: 99px; font-size: 0.72rem; font-weight: 700; background: rgba(16,185,129,0.15); color: var(--green); border: 1px solid rgba(16,185,129,0.4); }
-  .alert-box { display: none; background: rgba(244,63,94,0.2); border: 1px solid var(--red); color: #fda4af; padding: 10px 12px; border-radius: 12px; font-size: 0.82rem; font-weight: 600; margin-bottom: 12px; text-align: center; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
-  .card-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
-  .profiles-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .prof-btn { background: #0f172a; border: 1px solid var(--border); color: var(--text); padding: 10px 6px; border-radius: 12px; cursor: pointer; text-align: center; transition: 0.2s; }
-  .prof-btn.active { border-color: var(--cyan); background: rgba(6,182,212,0.15); }
-  .prof-btn strong { display: block; font-size: 0.85rem; }
-  .prof-btn span { font-size: 0.68rem; color: var(--muted); }
-  .timer-wrap { text-align: center; padding: 12px 0; }
-  .state-pill { display: inline-block; padding: 4px 12px; border-radius: 99px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; background: #0f172a; color: var(--cyan); margin-bottom: 6px; }
-  .timer-digits { font-size: 3.6rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -1px; line-height: 1.1; margin: 6px 0; }
-  .btn-row { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
-  .btn { flex: 1; padding: 11px 14px; border: none; border-radius: 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; color: #fff; transition: 0.15s; }
-  .btn:active { transform: scale(0.97); }
-  .btn-primary { background: linear-gradient(135deg, var(--cyan), var(--blue)); }
-  .btn-sec { background: #334155; }
-  .btn-mode { background: rgba(245,158,11,0.18); border: 1px solid var(--amber); color: #fcd34d; padding: 5px 10px; border-radius: 8px; font-size: 0.72rem; cursor: pointer; font-weight: 700; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .stat-box { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
-  .stat-label { font-size: 0.7rem; color: var(--muted); }
-  .stat-val { font-size: 1.15rem; font-weight: 700; margin-top: 3px; }
-  .leds-row { display: flex; gap: 12px; align-items: center; justify-content: space-around; padding: 6px 0; }
-  .led-item { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--muted); }
-  .led-dot { width: 14px; height: 14px; border-radius: 50%; background: #334155; transition: 0.2s; }
-  .led-green.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
-  .led-blue.on { background: var(--blue); box-shadow: 0 0 10px var(--blue); }
-  .led-red.on { background: var(--red); box-shadow: 0 0 10px var(--red); }
-  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-  .field label { display: block; font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; }
-  .field input { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: #fff; font-size: 0.85rem; }
-  .chk-row { display: flex; align-items: center; justify-content: space-between; font-size: 0.82rem; padding: 6px 0; }
-</style>
-</head>
-<body>
+}
 
-  <div class="header">
-    <div class="title">
-      <h1>StudyMonitor</h1>
-      <p>Smart Study Behaviour Monitor (192.168.4.1)</p>
-    </div>
-    <div class="badge" id="bleBadge">AP Online</div>
-  </div>
-
-  <div class="alert-box" id="alertBanner">⚠️ Posture Warning: Too close to desk! Sit back slightly.</div>
-
-  <!-- Profiles Selector -->
-  <div class="card">
-    <div class="card-title">
-      <span>Select Student Profile (NVS Stored)</span>
-      <button class="btn-mode" id="modeBtn" onclick="sendCmd('toggleMode')">MODE: AUTO</button>
-    </div>
-    <div class="profiles-row" id="profilesContainer">
-      <button class="prof-btn active" onclick="selectProfile(0)"><strong id="pName0">Student 1</strong><span id="pInfo0">25m / 5m</span></button>
-      <button class="prof-btn" onclick="selectProfile(1)"><strong id="pName1">Student 2</strong><span id="pInfo1">45m / 10m</span></button>
-      <button class="prof-btn" onclick="selectProfile(2)"><strong id="pName2">Student 3</strong><span id="pInfo2">30m / 5m</span></button>
-    </div>
-  </div>
-
-  <!-- Main Study Timer -->
-  <div class="card timer-wrap">
-    <div class="state-pill" id="stateLabel">IDLE / READY</div>
-    <div class="timer-digits" id="timerDisplay">25:00</div>
-    <p style="font-size:0.75rem;color:var(--muted)" id="activeStudentSub">Active: Student 1</p>
-    <div class="btn-row">
-      <button class="btn btn-primary" id="startPauseBtn" onclick="sendCmd('startPause')">Start / Pause</button>
-      <button class="btn btn-sec" onclick="sendCmd('reset')">Reset</button>
-      <button class="btn btn-sec" onclick="sendCmd('skipMode')">Study/Break</button>
-    </div>
-  </div>
-
-  <!-- Live Hardware Sensors -->
-  <div class="card">
-    <div class="card-title"><span>Live Hardware Telemetry</span></div>
-    <div class="grid-2">
-      <div class="stat-box">
-        <div class="stat-label">HC-SR04 Distance</div>
-        <div class="stat-val" id="distVal">45.0 cm</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">PIR Motion & Presence</div>
-        <div class="stat-val" id="pirVal" style="color:var(--green)">Present</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">Posture Status</div>
-        <div class="stat-val" id="postureVal" style="color:var(--green)">Good</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">Studied Today</div>
-        <div class="stat-val" id="studiedTodayVal">0 mins</div>
-      </div>
-    </div>
-
-    <div class="leds-row" style="margin-top:12px;">
-      <div class="led-item"><div class="led-dot led-green" id="ledG"></div><span>Green (GPIO 26)</span></div>
-      <div class="led-item"><div class="led-dot led-blue" id="ledB"></div><span>Blue (GPIO 25)</span></div>
-      <div class="led-item"><div class="led-dot led-red" id="ledR"></div><span>Red (GPIO 33)</span></div>
-    </div>
-  </div>
-
-  <!-- Edit Active Profile Settings -->
-  <div class="card">
-    <div class="card-title"><span>Customize Active Profile</span></div>
-    <div class="form-row">
-      <div class="field"><label>Student Name</label><input type="text" id="inName" maxlength="15"></div>
-      <div class="field"><label>Min Posture Dist (cm)</label><input type="number" id="inMinCm" min="10" max="60"></div>
-    </div>
-    <div class="form-row">
-      <div class="field"><label>Study Time (mins)</label><input type="number" id="inStudyM" min="1" max="120"></div>
-      <div class="field"><label>Break Time (mins)</label><input type="number" id="inBreakM" min="1" max="60"></div>
-    </div>
-    <div class="chk-row">
-      <span>Active Buzzer Alerts (GPIO 23)</span>
-      <input type="checkbox" id="inBuzzer" style="width:18px;height:18px;">
-    </div>
-    <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="saveProfile()">Save to ESP32 Flash</button>
-  </div>
-
-<script>
-  let currentLoadedProfile = -1;
-
-  function formatTime(sec) {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-  }
-
-  async function fetchStatus() {
-    try {
-      const res = await fetch('/api/status');
-      const d = await res.json();
-
-      document.getElementById('timerDisplay').innerText = formatTime(d.remainingSecs);
-      document.getElementById('stateLabel').innerText = d.stateStr + ' (' + (d.autoMode ? 'AUTO' : 'MANUAL') + ')';
-      document.getElementById('modeBtn').innerText = 'MODE: ' + (d.autoMode ? 'AUTO' : 'MANUAL');
-      document.getElementById('bleBadge').innerText = d.bleConnected ? 'BLE + Wi-Fi' : 'Wi-Fi AP Online';
-
-      document.getElementById('distVal').innerText = d.distanceCm.toFixed(1) + ' cm';
-      const pirEl = document.getElementById('pirVal');
-      pirEl.innerText = d.studentPresent ? (d.pirMotion ? 'Motion Active' : 'Present') : 'Away';
-      pirEl.style.color = d.studentPresent ? 'var(--green)' : 'var(--amber)';
-
-      const posEl = document.getElementById('postureVal');
-      const alertBox = document.getElementById('alertBanner');
-      if (d.postureAlert) {
-        posEl.innerText = 'Too Close! (<' + d.profiles[d.activeProfile].minCm + 'cm)';
-        posEl.style.color = 'var(--red)';
-        alertBox.style.display = 'block';
-      } else {
-        posEl.innerText = 'Good Posture';
-        posEl.style.color = 'var(--green)';
-        alertBox.style.display = 'none';
-      }
-
-      const activeP = d.profiles[d.activeProfile];
-      document.getElementById('activeStudentSub').innerText = 'Active Profile: ' + activeP.name + ' (Min Dist: ' + activeP.minCm + 'cm)';
-      document.getElementById('studiedTodayVal').innerText = Math.floor(activeP.studiedSecs / 60) + ' mins';
-
-      // LED Indicators
-      document.getElementById('ledG').className = 'led-dot led-green' + (d.ledGreen ? ' on' : '');
-      document.getElementById('ledB').className = 'led-dot led-blue'  + (d.ledBlue  ? ' on' : '');
-      document.getElementById('ledR').className = 'led-dot led-red'   + (d.ledRed   ? ' on' : '');
-
-      // Update profile buttons
-      const btns = document.querySelectorAll('.prof-btn');
-      d.profiles.forEach((p, idx) => {
-        document.getElementById('pName' + idx).innerText = p.name;
-        document.getElementById('pInfo' + idx).innerText = p.studyM + 'm / ' + p.breakM + 'm';
-        btns[idx].className = 'prof-btn' + (idx === d.activeProfile ? ' active' : '');
-      });
-
-      // Populate form when profile switches
-      if (currentLoadedProfile !== d.activeProfile) {
-        currentLoadedProfile = d.activeProfile;
-        document.getElementById('inName').value = activeP.name;
-        document.getElementById('inStudyM').value = activeP.studyM;
-        document.getElementById('inBreakM').value = activeP.breakM;
-        document.getElementById('inMinCm').value = activeP.minCm;
-        document.getElementById('inBuzzer').checked = activeP.buzzer;
-      }
-    } catch (e) {}
-  }
-
-  async function sendCmd(action) {
-    await fetch('/api/control?action=' + action, { method: 'POST' });
-    fetchStatus();
-  }
-
-  async function selectProfile(idx) {
-    currentLoadedProfile = -1;
-    await fetch('/api/control?action=profile&idx=' + idx, { method: 'POST' });
-    fetchStatus();
-  }
-
-  async function saveProfile() {
-    const params = new URLSearchParams({
-      idx: currentLoadedProfile,
-      name: document.getElementById('inName').value,
-      studyM: document.getElementById('inStudyM').value,
-      breakM: document.getElementById('inBreakM').value,
-      minCm: document.getElementById('inMinCm').value,
-      buzzer: document.getElementById('inBuzzer').checked ? '1' : '0'
-    });
-    await fetch('/api/profile?' + params.toString(), { method: 'POST' });
-    alert('Profile saved to ESP32 Flash!');
-    fetchStatus();
-  }
-
-  setInterval(fetchStatus, 1000);
-  fetchStatus();
-</script>
-</body>
-</html>
-)rawliteral";
-
-// ======================= 6. BLE CALLBACKS ==================================
 class ServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer* pServer) override {
     bleClientConnected = true;
+    bleNotifyPending = true;
+    Serial.println("[BLE] Client Connected");
   }
   void onDisconnect(BLEServer* pServer) override {
     bleClientConnected = false;
-    BLEDevice::startAdvertising(); // Restart advertising so phone can reconnect
+    Serial.println("[BLE] Client Disconnected -> Restarting Advertising");
+    BLEDevice::startAdvertising();
   }
 };
 
-/*
- * BLE Command Characteristic supports simple text commands from any BLE app:
- *  - "START" / "PAUSE" / "TOGGLE" -> Starts or pauses session
- *  - "RESET"                      -> Resets session timer
- *  - "MODE:AUTO" / "MODE:MANUAL"  -> Switches operating mode
- *  - "PROFILE:0" / "PROFILE:1" / "PROFILE:2" -> Switches active user profile
- */
 class CommandCallbacks : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* pCharacteristic) override {
-    String cmd = pCharacteristic->getValue().c_str();
-    cmd.trim();
-    cmd.toUpperCase();
+  void onWrite(BLECharacteristic* pChar) override {
+    String rx = pChar->getValue();
+    if (rx.length() == 0) return;
+    rx.trim();
+    rx.toUpperCase();
+    Serial.print("[BLE RX]: ");
+    Serial.println(rx);
 
-    if (cmd == "START" || cmd == "PAUSE" || cmd == "TOGGLE") {
-      handleShortButtonPress();
-    } else if (cmd == "RESET") {
-      setTimerForState(STATE_IDLE);
+    if (rx == "STUDY") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      setTimerForState(STATE_STUDY);
+      lastPresenceSeenMs = millis();
+      studentPresent = true;
+      lastSecondTickMs = millis();
       triggerBuzzer(1, 80, 50);
-    } else if (cmd == "MODE:AUTO") {
+    } else if (rx == "BREAK") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      setTimerForState(STATE_BREAK);
+      lastSecondTickMs = millis();
+      triggerBuzzer(1, 80, 50);
+    } else if (rx == "MODE") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      if (!isBreakSession && currentState != STATE_BREAK) {
+        setTimerForState(STATE_BREAK);
+        lastSecondTickMs = millis();
+      } else {
+        setTimerForState(STATE_IDLE);
+      }
+      triggerBuzzer(1, 80, 50);
+    } else if (rx == "START" || rx == "RESUME") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      if (currentState == STATE_PAUSED && isBreakSession) {
+        currentState = STATE_BREAK;
+        lastSecondTickMs = millis();
+        triggerBuzzer(1, 80, 50);
+      } else if (currentState == STATE_IDLE && isBreakSession) {
+        setTimerForState(STATE_BREAK);
+        lastSecondTickMs = millis();
+        triggerBuzzer(1, 80, 50);
+      } else if (currentState == STATE_IDLE || currentState == STATE_PAUSED) {
+        handleShortButtonPress();
+      }
+    } else if (rx == "PAUSE") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      if (currentState == STATE_STUDY || currentState == STATE_BREAK) {
+        currentState = STATE_PAUSED;
+        userPausedInAuto = isAutoMode;
+        triggerBuzzer(1, 80, 50);
+      }
+    } else if (rx == "TOGGLE" || rx == "DISMISS") {
+      handleShortButtonPress();
+    } else if (rx == "RESET") {
+      if (isAutoMode) {
+        manualOverrideActive = false;
+        manualBuzzerOn = false;
+      }
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      setTimerForState(STATE_IDLE);
+      triggerBuzzer(1, 90, 50);
+    } else if (rx == "MODE_AUTO" || rx == "MODE:AUTO") {
       isAutoMode = true;
+      manualOverrideActive = false;
+      manualBuzzerOn = false;
+      userPausedInAuto = false;
       saveSystemStateToPrefs();
-      triggerBuzzer(2, 80, 80);
-    } else if (cmd == "MODE:MANUAL") {
+      triggerBuzzer(2, 100, 80);
+    } else if (rx == "MODE_MANUAL" || rx == "MODE:MANUAL") {
       isAutoMode = false;
+      userPausedInAuto = false;
+      clearSensorAlerts();
       saveSystemStateToPrefs();
-      triggerBuzzer(2, 80, 80);
-    } else if (cmd.startsWith("PROFILE:")) {
-      int idx = cmd.substring(8).toInt();
-      if (idx >= 0 && idx < 3) selectProfile(idx);
+      triggerBuzzer(1, 100, 80);
+    } else if (rx.startsWith("SET_PROF:") || rx.startsWith("PROFILE:")) {
+      int colon = rx.indexOf(':');
+      String idxStr = rx.substring(colon + 1);
+      idxStr.trim();
+      if (idxStr.length() == 1 && idxStr[0] >= '0' && idxStr[0] <= '2') {
+        activeProfileIdx = (uint8_t)(idxStr[0] - '0');
+        if (isAutoMode) {
+          manualOverrideActive = false;
+          manualBuzzerOn = false;
+        }
+        userPausedInAuto = false;
+        clearSensorAlerts();
+        setTimerForState(STATE_IDLE);
+        saveSystemStateToPrefs();
+        triggerBuzzer(2, 60, 60);
+      }
     }
+    bleNotifyPending = true;
   }
 };
 
-// ======================= 7. NVS PREFERENCES STORAGE ========================
-void loadAllProfilesFromPrefs() {
-  prefs.begin("studymon", false);
-  activeProfileIdx = prefs.getUChar("activeProf", 0);
-  if (activeProfileIdx > 2) activeProfileIdx = 0;
-  isAutoMode = prefs.getBool("autoMode", true);
-
-  for (uint8_t i = 0; i < 3; i++) {
-    String prefix = "p" + String(i) + "_";
-    profiles[i].name          = prefs.getString((prefix + "name").c_str(), profiles[i].name);
-    profiles[i].studyMins     = prefs.getUShort((prefix + "study").c_str(), profiles[i].studyMins);
-    profiles[i].breakMins     = prefs.getUShort((prefix + "break").c_str(), profiles[i].breakMins);
-    profiles[i].minPostureCm  = prefs.getUShort((prefix + "minCm").c_str(), profiles[i].minPostureCm);
-    profiles[i].maxPresenceCm = prefs.getUShort((prefix + "maxCm").c_str(), profiles[i].maxPresenceCm);
-    profiles[i].buzzerEnabled = prefs.getBool((prefix + "buzz").c_str(), profiles[i].buzzerEnabled);
-    profiles[i].studiedSecsToday = prefs.getULong((prefix + "secs").c_str(), 0);
-  }
-  prefs.end();
-}
-
-void saveProfileToPrefs(uint8_t idx) {
-  if (idx > 2) return;
-  prefs.begin("studymon", false);
-  String prefix = "p" + String(idx) + "_";
-  prefs.putString((prefix + "name").c_str(), profiles[idx].name);
-  prefs.putUShort((prefix + "study").c_str(), profiles[idx].studyMins);
-  prefs.putUShort((prefix + "break").c_str(), profiles[idx].breakMins);
-  prefs.putUShort((prefix + "minCm").c_str(), profiles[idx].minPostureCm);
-  prefs.putUShort((prefix + "maxCm").c_str(), profiles[idx].maxPresenceCm);
-  prefs.putBool((prefix + "buzz").c_str(), profiles[idx].buzzerEnabled);
-  prefs.putULong((prefix + "secs").c_str(), profiles[idx].studiedSecsToday);
-  prefs.end();
-}
-
-void saveSystemStateToPrefs() {
-  prefs.begin("studymon", false);
-  prefs.putUChar("activeProf", activeProfileIdx);
-  prefs.putBool("autoMode", isAutoMode);
-  prefs.end();
-}
-
-void selectProfile(uint8_t idx) {
-  if (idx > 2) return;
-  activeProfileIdx = idx;
-  saveSystemStateToPrefs();
-  setTimerForState(STATE_IDLE);
-  triggerBuzzer(2, 60, 60);
-}
-
-// ======================= 8. SENSOR & BUZZER HELPERS ========================
-float readUltrasonicCm() {
-  digitalWrite(PIN_TRIG, LOW);
-  delayMicroseconds(2);
-  digitalWrite(PIN_TRIG, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(PIN_TRIG, LOW);
-
-  // 25,000 us timeout (~425 cm max) prevents blocking the main loop
-  long duration = pulseIn(PIN_ECHO, HIGH, 25000);
-  if (duration == 0) {
-    return 120.0; // No obstacle within desk range
-  }
-  float cm = (duration * 0.0343f) / 2.0f;
-  return constrain(cm, 2.0f, 300.0f);
-}
-
-void triggerBuzzer(uint8_t count, uint16_t onMs, uint16_t offMs) {
+// ======================= 6. BUZZER DRIVER =================================
+void triggerBuzzer(uint8_t beeps, uint16_t onMs, uint16_t offMs) {
   if (!profiles[activeProfileIdx].buzzerEnabled) return;
-  buzzer.beepsRemaining = count;
+  if (!isAutoMode && manualOverrideActive && manualBuzzerOn) return;
+  buzzer.beepsRemaining = beeps;
   buzzer.onDurationMs = onMs;
   buzzer.offDurationMs = offMs;
   buzzer.pinCurrentlyHigh = true;
@@ -485,10 +359,23 @@ void triggerBuzzer(uint8_t count, uint16_t onMs, uint16_t offMs) {
 }
 
 void updateBuzzerEngine() {
+  // Manual buzzer override when explicitly toggled in Manual Mode
+  if (!isAutoMode && manualOverrideActive && manualBuzzerOn) {
+    digitalWrite(PIN_BUZZER, HIGH);
+    return;
+  }
+
+  // If continuous alarm is firing (Auto mode only), keep buzzer active
+  if (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && profiles[activeProfileIdx].buzzerEnabled) {
+    digitalWrite(PIN_BUZZER, HIGH);
+    return;
+  }
+
   if (buzzer.beepsRemaining == 0) {
     digitalWrite(PIN_BUZZER, LOW);
     return;
   }
+
   unsigned long now = millis();
   if (buzzer.pinCurrentlyHigh) {
     if (now - buzzer.lastToggleMs >= buzzer.onDurationMs) {
@@ -506,213 +393,1040 @@ void updateBuzzerEngine() {
   }
 }
 
-// ======================= 9. TIMER & STATE MACHINE ==========================
+// ======================= 7. SENSOR SAMPLING & FUSION =======================
+float readUltrasonicCm() {
+  digitalWrite(PIN_TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(PIN_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(PIN_TRIG, LOW);
+
+  long duration = pulseIn(PIN_ECHO, HIGH, 25000); // 25ms timeout (~4.2m)
+  if (duration == 0) return 400.0f; // Nothing in range / timeout
+  float cm = (float)duration * 0.0343f / 2.0f;
+  if (cm < 2.0f || cm > 400.0f) return 400.0f;
+  return cm;
+}
+
+// ======================= 8. BUTTON HANDLING JOURNEY =======================
+void clearSensorAlerts() {
+  postureState = POSTURE_NORMAL;
+  badPostureDebounceMs = 0;
+  safeDistanceClearMs = 0;
+  if (absenceState != ABSENCE_NORMAL) {
+    absenceState = ABSENCE_NORMAL;
+    if (!(!isAutoMode && manualOverrideActive && manualBuzzerOn)) {
+      digitalWrite(PIN_BUZZER, LOW);
+    }
+  }
+}
+
+// Returns 0 = none, 1 = short press (<1000ms on release), 2 = long press (>=1000ms on hold)
+uint8_t stepButtonDebouncer(ButtonDebouncer& b, bool rawReading, unsigned long now) {
+  if (rawReading != b.lastRawReading) {
+    b.lastEdgeMs = now;
+    b.lastRawReading = rawReading;
+  }
+  if ((now - b.lastEdgeMs) >= BTN_DEBOUNCE_MS && rawReading != b.stableState) {
+    b.stableState = rawReading;
+    if (b.stableState == LOW) {
+      b.pressStartMs = now;
+      b.longPressHandled = false;
+      return 0;
+    } else {
+      if (!b.longPressHandled) {
+        return 1;
+      }
+      return 0;
+    }
+  }
+  if (b.stableState == LOW && rawReading == LOW && !b.longPressHandled &&
+      (now - b.pressStartMs) >= BTN_LONG_PRESS_MS) {
+    b.longPressHandled = true;
+    return 2;
+  }
+  return 0;
+}
+
+void handleShortButtonPress() {
+  if (isAutoMode) {
+    manualOverrideActive = false;
+    manualBuzzerOn = false;
+  }
+
+  // HIGHEST PRIORITY 1: Silence manual buzzer in Manual Mode
+  if (!isAutoMode && manualBuzzerOn) {
+    manualBuzzerOn = false;
+    buzzer.beepsRemaining = 0;
+    digitalWrite(PIN_BUZZER, LOW);
+    bleNotifyPending = true;
+    return;
+  }
+
+  // HIGHEST PRIORITY 2: Dismiss active absence alarm or continuous buzzer
+  if (absenceState != ABSENCE_NORMAL) {
+    absenceState = ABSENCE_NORMAL;
+    buzzer.beepsRemaining = 0;
+    digitalWrite(PIN_BUZZER, LOW);
+    lastPresenceSeenMs = millis();
+    studentPresent = true;
+    userPausedInAuto = false;
+    currentState = STATE_STUDY; // Resume study session with EXACT remaining seconds
+    triggerBuzzer(1, 80, 50);
+    bleNotifyPending = true;
+    return;
+  }
+
+  // PRIORITY 3: Dismiss active posture alert
+  if (postureState != POSTURE_NORMAL) {
+    postureState = POSTURE_NORMAL;
+    badPostureDebounceMs = 0;
+    safeDistanceClearMs = 0;
+    triggerBuzzer(1, 80, 50);
+    bleNotifyPending = true;
+    return;
+  }
+
+  // NORMAL JOURNEY STAGES:
+  if (currentState == STATE_IDLE) {
+    userPausedInAuto = false;
+    if (isBreakSession) {
+      setTimerForState(STATE_BREAK);
+    } else {
+      setTimerForState(STATE_STUDY);
+      lastPresenceSeenMs = millis();
+      studentPresent = true;
+    }
+    lastSecondTickMs = millis();
+    triggerBuzzer(1, 80, 50);
+  } else if (currentState == STATE_STUDY) {
+    // Stage 2: From Study (Green) -> Pause Study (Blue), save time
+    currentState = STATE_PAUSED;
+    userPausedInAuto = isAutoMode;
+    triggerBuzzer(1, 80, 50);
+  } else if (currentState == STATE_PAUSED) {
+    // Stage 3: From Paused (Blue) -> Resume Study/Break, same remaining time
+    userPausedInAuto = false;
+    currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
+    if (currentState == STATE_STUDY) {
+      lastPresenceSeenMs = millis();
+      studentPresent = true;
+    }
+    lastSecondTickMs = millis();
+    triggerBuzzer(1, 80, 50);
+  } else if (currentState == STATE_BREAK) {
+    // Break -> Skip break and return to standby study
+    userPausedInAuto = false;
+    setTimerForState(STATE_IDLE);
+    triggerBuzzer(1, 80, 50);
+  }
+  bleNotifyPending = true;
+}
+
+void handleLongButtonPress() {
+  // During an active alarm, treat long press as alarm dismissal only (prevent accidental mode switch)
+  if (absenceState != ABSENCE_NORMAL || postureState != POSTURE_NORMAL) {
+    handleShortButtonPress();
+    return;
+  }
+
+  // Toggle Operating Mode (Auto <-> Manual)
+  isAutoMode = !isAutoMode;
+  userPausedInAuto = false;
+  if (isAutoMode) {
+    manualOverrideActive = false;
+    manualBuzzerOn = false;
+  } else {
+    clearSensorAlerts();
+  }
+  saveSystemStateToPrefs();
+  triggerBuzzer(2, 160, 100); // 2 confirmation beeps
+  bleNotifyPending = true;
+  Serial.print("[MODE TOGGLED]: ");
+  Serial.println(isAutoMode ? "AUTOMATIC" : "MANUAL");
+}
+
 void setTimerForState(SessionState newState) {
   currentState = newState;
   UserProfile& p = profiles[activeProfileIdx];
 
   if (newState == STATE_IDLE || newState == STATE_STUDY) {
+    isBreakSession = false;
     totalSessionSeconds = p.studyMins * 60UL;
     remainingSeconds = totalSessionSeconds;
   } else if (newState == STATE_BREAK) {
+    isBreakSession = true;
     totalSessionSeconds = p.breakMins * 60UL;
     remainingSeconds = totalSessionSeconds;
   }
+  userPausedInAuto = false;
+  bleNotifyPending = true;
 }
 
-void handleShortButtonPress() {
-  triggerBuzzer(1, 70, 50);
-  if (currentState == STATE_IDLE || currentState == STATE_PAUSED) {
-    if (currentState == STATE_IDLE) {
-      totalSessionSeconds = profiles[activeProfileIdx].studyMins * 60UL;
-      remainingSeconds = totalSessionSeconds;
-    }
-    currentState = STATE_STUDY;
-    lastPresenceSeenMs = millis();
-  } else if (currentState == STATE_STUDY) {
-    currentState = STATE_PAUSED;
-  } else if (currentState == STATE_BREAK) {
-    // Pressing button during break skips back to study ready
-    setTimerForState(STATE_IDLE);
-  }
-}
-
-void toggleOperatingMode() {
-  isAutoMode = !isAutoMode;
-  saveSystemStateToPrefs();
-  // 2 longer beeps confirm mode switch (Auto <-> Manual)
-  triggerBuzzer(2, 160, 100);
-}
-
+// ======================= 9. LED INDICATION ENGINE =========================
 void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed) {
-  // Red LED (GPIO 33): ON when posture alert is active or student walked away during study
-  outRed = postureAlertActive || (currentState == STATE_PAUSED && isAutoMode && !studentPresent);
+  outGreen = false;
+  outBlue  = false;
+  outRed   = false;
 
-  // Green LED (GPIO 26): ON when actively studying with good posture
-  outGreen = (currentState == STATE_STUDY && !postureAlertActive);
+  if (!profiles[activeProfileIdx].ledEnabled && !manualOverrideActive) {
+    digitalWrite(PIN_LED_GREEN, LOW);
+    digitalWrite(PIN_LED_BLUE,  LOW);
+    digitalWrite(PIN_LED_RED,   LOW);
+    return;
+  }
 
-  // Blue LED (GPIO 25): ON during Break mode or Idle/Paused standby
-  outBlue = (currentState == STATE_BREAK || currentState == STATE_IDLE || currentState == STATE_PAUSED);
+  if (!isAutoMode && manualOverrideActive) {
+    outGreen = manualLedGreen;
+    outBlue  = manualLedBlue;
+    outRed   = manualLedRed;
+  } else if (currentState == STATE_IDLE || currentState == STATE_PAUSED || currentState == STATE_BREAK) {
+    // Standby / Paused / Break: BLUE LED ON
+    outBlue  = true;
+    outGreen = false;
+    outRed   = false;
+  } else if (currentState == STATE_STUDY) {
+    if (absenceState == ABSENCE_STAGE_WARNING || absenceState == ABSENCE_CONTINUOUS_ALARM) {
+      // Absence Warning (5s) or Continuous Alarm: RED LED ON
+      outRed   = true;
+      outGreen = false;
+      outBlue  = false;
+    } else if (absenceState == ABSENCE_STAGE_GRACE) {
+      // 3s grace gap: Red OFF, Green OFF
+      outRed   = false;
+      outGreen = false;
+      outBlue  = false;
+    } else if (postureState == POSTURE_WARNING_ACTIVE) {
+      // Posture Alert (3s): RED LED ON
+      outRed   = true;
+      outGreen = false;
+      outBlue  = false;
+    } else if (postureState == POSTURE_WAITING_CLEARANCE) {
+      // Clearance wait: Red OFF, Green OFF
+      outRed   = false;
+      outGreen = false;
+      outBlue  = false;
+    } else {
+      // Optimal studying: GREEN LED ON!
+      outGreen = true;
+      outBlue  = false;
+      outRed   = false;
+    }
+  }
 
   digitalWrite(PIN_LED_GREEN, outGreen ? HIGH : LOW);
   digitalWrite(PIN_LED_BLUE,  outBlue  ? HIGH : LOW);
   digitalWrite(PIN_LED_RED,   outRed   ? HIGH : LOW);
 }
 
-// ======================= 10. JSON & WEB SERVER HANDLERS ====================
+// ======================= 10. PREFERENCES & FLASH STORAGE ===================
+UserProfile cachedSavedProfiles[3];
+uint8_t cachedActiveIdx = 255;
+bool cachedAutoMode = false;
+bool prefsCacheInitialized = false;
+
+bool isLegacyDummyName(const String& n) {
+  return n.equalsIgnoreCase("Aarav") || n.equalsIgnoreCase("Priya") ||
+         n.equalsIgnoreCase("Rohan") || n.equalsIgnoreCase("Meera");
+}
+
+bool isDefaultSlotName(uint8_t idx, const String& n) {
+  String defName = (idx == 0) ? "Student" : ("Profile " + String(idx + 1));
+  return n.equalsIgnoreCase(defName);
+}
+
+String truncateUtf8(const String& s, size_t maxBytes) {
+  if (s.length() <= maxBytes) return s;
+  size_t cut = maxBytes;
+  size_t i = cut;
+  while (i > 0 && (((uint8_t)s[i - 1]) & 0xC0) == 0x80) {
+    i--;
+  }
+  if (i == 0) return "";
+  uint8_t lead = (uint8_t)s[i - 1];
+  size_t expectedLen = 1;
+  if ((lead & 0x80) == 0x00)      expectedLen = 1;
+  else if ((lead & 0xE0) == 0xC0) expectedLen = 2;
+  else if ((lead & 0xF0) == 0xE0) expectedLen = 3;
+  else if ((lead & 0xF8) == 0xF0) expectedLen = 4;
+  else return s.substring(0, i - 1);
+
+  if (cut - (i - 1) < expectedLen) {
+    cut = i - 1;
+  } else {
+    cut = (i - 1) + expectedLen;
+  }
+  return s.substring(0, cut);
+}
+
+bool profilesEqual(const UserProfile& a, const UserProfile& b) {
+  return a.name == b.name &&
+         a.studyMins == b.studyMins &&
+         a.breakMins == b.breakMins &&
+         a.minPostureCm == b.minPostureCm &&
+         a.maxPresenceCm == b.maxPresenceCm &&
+         a.postureAlertEnabled == b.postureAlertEnabled &&
+         a.buzzerEnabled == b.buzzerEnabled &&
+         a.ledEnabled == b.ledEnabled &&
+         a.studiedSecsToday == b.studiedSecsToday;
+}
+
+void saveProfileToPrefs(uint8_t idx) {
+  if (idx >= 3) return;
+  if (prefsCacheInitialized && profilesEqual(profiles[idx], cachedSavedProfiles[idx])) {
+    return; // Dirty-check: avoid redundant flash writes
+  }
+  if (!prefs.begin("studymon", false)) return;
+  String prefix = "p" + String(idx) + "_";
+  const UserProfile& cur = profiles[idx];
+  const UserProfile& prev = cachedSavedProfiles[idx];
+
+  if (!prefsCacheInitialized || cur.name != prev.name)                              prefs.putString((prefix + "name").c_str(), cur.name);
+  if (!prefsCacheInitialized || cur.studyMins != prev.studyMins)                    prefs.putUShort((prefix + "studyM").c_str(), cur.studyMins);
+  if (!prefsCacheInitialized || cur.breakMins != prev.breakMins)                    prefs.putUShort((prefix + "breakM").c_str(), cur.breakMins);
+  if (!prefsCacheInitialized || cur.minPostureCm != prev.minPostureCm)              prefs.putUShort((prefix + "minCm").c_str(), cur.minPostureCm);
+  if (!prefsCacheInitialized || cur.maxPresenceCm != prev.maxPresenceCm)            prefs.putUShort((prefix + "maxCm").c_str(), cur.maxPresenceCm);
+  if (!prefsCacheInitialized || cur.postureAlertEnabled != prev.postureAlertEnabled) prefs.putBool((prefix + "posEn").c_str(), cur.postureAlertEnabled);
+  if (!prefsCacheInitialized || cur.buzzerEnabled != prev.buzzerEnabled)            prefs.putBool((prefix + "buzzer").c_str(), cur.buzzerEnabled);
+  if (!prefsCacheInitialized || cur.ledEnabled != prev.ledEnabled)                  prefs.putBool((prefix + "ledEn").c_str(), cur.ledEnabled);
+  if (!prefsCacheInitialized || cur.studiedSecsToday != prev.studiedSecsToday)      prefs.putUInt((prefix + "secs").c_str(), cur.studiedSecsToday);
+  prefs.end();
+  cachedSavedProfiles[idx] = profiles[idx];
+}
+
+void loadAllProfilesFromPrefs() {
+  if (!prefs.begin("studymon", false)) return;
+  activeProfileIdx = prefs.getUChar("activeIdx", 0);
+  if (activeProfileIdx >= 3) activeProfileIdx = 0;
+  isAutoMode = prefs.getBool("autoMode", false);
+
+  for (uint8_t i = 0; i < 3; i++) {
+    String prefix = "p" + String(i) + "_";
+    String defName = (i == 0) ? "Student" : ("Profile " + String(i + 1));
+    String savedName = prefs.getString((prefix + "name").c_str(), defName);
+    if (savedName.length() == 0 || isLegacyDummyName(savedName)) {
+      savedName = defName;
+      prefs.putString((prefix + "name").c_str(), defName);
+    }
+    profiles[i].name = savedName;
+    profiles[i].studyMins = constrain(prefs.getUShort((prefix + "studyM").c_str(), 25), 1, 180);
+    profiles[i].breakMins = constrain(prefs.getUShort((prefix + "breakM").c_str(), 5), 1, 60);
+    profiles[i].minPostureCm = constrain(prefs.getUShort((prefix + "minCm").c_str(), 30), 10, 80);
+    profiles[i].maxPresenceCm = constrain(prefs.getUShort((prefix + "maxCm").c_str(), 85), 30, 200);
+    profiles[i].postureAlertEnabled = prefs.getBool((prefix + "posEn").c_str(), true);
+    profiles[i].buzzerEnabled = prefs.getBool((prefix + "buzzer").c_str(), true);
+    profiles[i].ledEnabled = prefs.getBool((prefix + "ledEn").c_str(), true);
+    profiles[i].studiedSecsToday = prefs.getUInt((prefix + "secs").c_str(), 0);
+    cachedSavedProfiles[i] = profiles[i];
+  }
+  prefs.end();
+  cachedActiveIdx = activeProfileIdx;
+  cachedAutoMode = isAutoMode;
+  prefsCacheInitialized = true;
+}
+
+void saveSystemStateToPrefs() {
+  if (prefsCacheInitialized && cachedActiveIdx == activeProfileIdx && cachedAutoMode == isAutoMode) {
+    return; // Dirty-check
+  }
+  if (!prefs.begin("studymon", false)) return;
+  if (!prefsCacheInitialized || cachedActiveIdx != activeProfileIdx) prefs.putUChar("activeIdx", activeProfileIdx);
+  if (!prefsCacheInitialized || cachedAutoMode != isAutoMode)        prefs.putBool("autoMode", isAutoMode);
+  prefs.end();
+  cachedActiveIdx = activeProfileIdx;
+  cachedAutoMode = isAutoMode;
+}
+
+// ======================= 11. EMBEDDED WEB SERVER ===========================
 const char* getStateString(SessionState s) {
   switch (s) {
-    case STATE_IDLE:   return "IDLE";
+    case STATE_IDLE:   return "STANDBY";
     case STATE_STUDY:  return "STUDYING";
     case STATE_PAUSED: return "PAUSED";
     case STATE_BREAK:  return "BREAK";
-    default:           return "IDLE";
+    default:           return "STANDBY";
   }
-}
-
-String buildStatusJson() {
-  bool ledG, ledB, ledR;
-  updateLEDs(ledG, ledB, ledR);
-
-  String json = "{";
-  json += "\"activeProfile\":" + String(activeProfileIdx) + ",";
-  json += "\"autoMode\":" + String(isAutoMode ? "true" : "false") + ",";
-  json += "\"state\":" + String((int)currentState) + ",";
-  json += "\"stateStr\":\"" + String(getStateString(currentState)) + "\",";
-  json += "\"remainingSecs\":" + String(remainingSeconds) + ",";
-  json += "\"totalSecs\":" + String(totalSessionSeconds) + ",";
-  json += "\"distanceCm\":" + String(liveDistanceCm, 1) + ",";
-  json += "\"pirMotion\":" + String(livePirMotion ? "true" : "false") + ",";
-  json += "\"studentPresent\":" + String(studentPresent ? "true" : "false") + ",";
-  json += "\"postureAlert\":" + String(postureAlertActive ? "true" : "false") + ",";
-  json += "\"bleConnected\":" + String(bleClientConnected ? "true" : "false") + ",";
-  json += "\"ledGreen\":" + String(ledG ? "true" : "false") + ",";
-  json += "\"ledBlue\":" + String(ledB ? "true" : "false") + ",";
-  json += "\"ledRed\":" + String(ledR ? "true" : "false") + ",";
-  json += "\"profiles\":[";
-  for (int i = 0; i < 3; i++) {
-    if (i > 0) json += ",";
-    json += "{";
-    json += "\"name\":\"" + profiles[i].name + "\",";
-    json += "\"studyM\":" + String(profiles[i].studyMins) + ",";
-    json += "\"breakM\":" + String(profiles[i].breakMins) + ",";
-    json += "\"minCm\":" + String(profiles[i].minPostureCm) + ",";
-    json += "\"buzzer\":" + String(profiles[i].buzzerEnabled ? "true" : "false") + ",";
-    json += "\"studiedSecs\":" + String(profiles[i].studiedSecsToday);
-    json += "}";
-  }
-  json += "]}";
-  return json;
 }
 
 void sendCorsHeaders() {
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
+  server.sendHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
+  server.sendHeader("Access-Control-Allow-Private-Network", "true");
 }
 
+String buildStatusJson() {
+  bool ledG, ledB, ledR;
+  updateLEDs(ledG, ledB, ledR);
+  UserProfile& activeP = profiles[activeProfileIdx];
+  const char* ledCol = ledR ? "red" : (ledB ? "blue" : (ledG ? "green" : "off"));
+  bool buzzNow = (!isAutoMode && manualOverrideActive)
+                 ? manualBuzzerOn
+                 : (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && activeP.buzzerEnabled);
+
+  DynamicJsonDocument doc(sizeof(void*) > 4 ? 4096 : 2048);
+  doc["activeProfile"] = activeProfileIdx;
+  doc["autoMode"] = isAutoMode;
+  doc["manualOverride"] = manualOverrideActive;
+  doc["state"] = (int)currentState;
+  doc["stateStr"] = getStateString(currentState);
+  doc["timerRunning"] = (currentState == STATE_STUDY || currentState == STATE_BREAK);
+  doc["timerMode"] = (currentState == STATE_BREAK || isBreakSession) ? "break" : "study";
+  doc["remainingSecs"] = remainingSeconds;
+  doc["timeLeftSec"] = remainingSeconds;
+  doc["totalSecs"] = totalSessionSeconds;
+  doc["totalSessionSec"] = totalSessionSeconds;
+  doc["distanceCm"] = roundf(liveDistanceCm * 10.0f) / 10.0f;
+  doc["pirMotion"] = livePirMotion;
+  doc["studentPresent"] = studentPresent;
+  doc["pirPresent"] = studentPresent;
+  doc["postureAlert"] = (postureState == POSTURE_WARNING_ACTIVE);
+  doc["postureWaitingClearance"] = (postureState == POSTURE_WAITING_CLEARANCE);
+  doc["absenceWarning"] = (absenceState == ABSENCE_STAGE_WARNING);
+  doc["continuousAlarm"] = (absenceState == ABSENCE_CONTINUOUS_ALARM);
+  doc["bleConnected"] = bleClientConnected;
+  doc["ledColor"] = ledCol;
+  doc["ledGreen"] = ledG;
+  doc["ledBlue"] = ledB;
+  doc["ledRed"] = ledR;
+  doc["buzzerActive"] = buzzNow;
+  doc["studentName"] = activeP.name;
+  doc["studyDurationMins"] = activeP.studyMins;
+  doc["breakDurationMins"] = activeP.breakMins;
+  doc["minPostureDistCm"] = activeP.minPostureCm;
+  doc["postureAlertEnabled"] = activeP.postureAlertEnabled;
+  doc["buzzerEnabled"] = activeP.buzzerEnabled;
+  doc["ledEnabled"] = activeP.ledEnabled;
+  doc["studiedMinsToday"] = activeP.studiedSecsToday / 60;
+
+  JsonArray arr = doc.createNestedArray("profiles");
+  for (int i = 0; i < 3; i++) {
+    JsonObject obj = arr.createNestedObject();
+    obj["name"] = profiles[i].name;
+    obj["studyM"] = profiles[i].studyMins;
+    obj["breakM"] = profiles[i].breakMins;
+    obj["minCm"] = profiles[i].minPostureCm;
+    obj["postureAlert"] = profiles[i].postureAlertEnabled;
+    obj["buzzer"] = profiles[i].buzzerEnabled;
+    obj["led"] = profiles[i].ledEnabled;
+    obj["studiedM"] = profiles[i].studiedSecsToday / 60;
+  }
+
+  String json;
+  json.reserve(1152);
+  serializeJson(doc, json);
+  return json;
+}
+
+const char INDEX_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>StudySense Dashboard</title>
+  <style>
+    :root {
+      --bg:#080c14; --card:#0f172a; --border:#1e293b; --text:#f8fafc; --muted:#94a3b8;
+      --cyan:#06b6d4; --green:#10b981; --blue:#3b82f6; --red:#f43f5e; --amber:#f59e0b;
+    }
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg);color:var(--text);padding:14px;max-width:480px;margin:auto;}
+    .top-bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);}
+    .brand{font-size:1.15rem;font-weight:800;color:#fff;}
+    .badge{font-size:0.75rem;padding:3px 8px;border-radius:20px;font-weight:600;background:rgba(6,182,212,0.15);color:var(--cyan);border:1px solid rgba(6,182,212,0.3);}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 4px 14px rgba(0,0,0,0.3);}
+    .timer-wrap{text-align:center;padding:18px;}
+    .timer-digits{font-size:3rem;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-1px;margin:6px 0;}
+    .state-pill{display:inline-block;padding:3px 12px;border-radius:20px;font-size:0.75rem;font-weight:700;text-transform:uppercase;background:rgba(59,130,246,0.15);color:var(--blue);border:1px solid rgba(59,130,246,0.3);}
+    .btn-row{display:flex;gap:8px;justify-content:center;margin-top:12px;}
+    .btn{padding:9px 16px;border-radius:8px;font-weight:700;font-size:0.85rem;cursor:pointer;border:none;transition:all 0.15s;}
+    .btn-primary{background:var(--cyan);color:#fff;}
+    .btn-sec{background:var(--border);color:var(--text);}
+    .btn-danger{background:var(--red);color:#fff;}
+    .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+    .stat-box{background:rgba(15,23,42,0.7);padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.05);}
+    .stat-label{font-size:0.7rem;color:var(--muted);text-transform:uppercase;}
+    .stat-val{font-size:1.05rem;font-weight:800;margin-top:2px;}
+    .leds-row{display:flex;justify-content:space-around;padding:10px 0;}
+    .led-item{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:0.75rem;color:var(--muted);}
+    .led-dot{width:16px;height:16px;border-radius:50%;background:#1e293b;border:2px solid #334155;}
+    .led-green.active{background:var(--green);box-shadow:0 0 12px var(--green);border-color:#34d399;}
+    .led-blue.active{background:var(--blue);box-shadow:0 0 12px var(--blue);border-color:#60a5fa;}
+    .led-red.active{background:var(--red);box-shadow:0 0 12px var(--red);border-color:#fb7185;}
+    .alarm-banner{background:rgba(244,63,94,0.15);border:1px solid var(--red);padding:10px;border-radius:8px;margin-bottom:12px;text-align:center;display:none;}
+    .alarm-title{color:var(--red);font-weight:800;font-size:0.9rem;}
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="brand">StudySense</div>
+    <div class="badge" id="modeBadge">MANUAL MODE</div>
+  </div>
+
+  <div class="alarm-banner" id="alarmBox">
+    <div class="alarm-title" id="alarmMsg">⚠️ ALARM ACTIVE</div>
+    <button class="btn btn-danger" style="margin-top:6px;" onclick="sendCmd('dismiss')">DISMISS ALARM (RESUME STUDY)</button>
+  </div>
+
+  <div class="card timer-wrap">
+    <div class="state-pill" id="stateLabel">STANDBY</div>
+    <div class="timer-digits" id="timerDisplay">25:00</div>
+    <div style="font-size:0.8rem;color:var(--muted)" id="studentLabel">Active: Student</div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="mainBtn" onclick="sendCmd('startPause')">Start / Pause</button>
+      <button class="btn btn-sec" onclick="sendCmd('toggleMode')">Toggle Mode</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="grid-2">
+      <div class="stat-box">
+        <div class="stat-label">Distance (HC-SR04)</div>
+        <div class="stat-val" id="distVal">-- cm</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">PIR Presence</div>
+        <div class="stat-val" id="pirVal">--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Posture Status</div>
+        <div class="stat-val" id="postureVal">--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Studied Today</div>
+        <div class="stat-val" id="studiedVal">-- mins</div>
+      </div>
+    </div>
+
+    <div class="leds-row" style="margin-top:10px;">
+      <div class="led-item" style="cursor:pointer" onclick="manualToggle('green')"><div class="led-dot led-green" id="dotG"></div><span>Green (26)</span></div>
+      <div class="led-item" style="cursor:pointer" onclick="manualToggle('blue')"><div class="led-dot led-blue" id="dotB"></div><span>Blue (25)</span></div>
+      <div class="led-item" style="cursor:pointer" onclick="manualToggle('red')"><div class="led-dot led-red" id="dotR"></div><span>Red (33)</span></div>
+      <div class="led-item" style="cursor:pointer" onclick="manualToggle('buzzer')"><div class="led-dot" id="dotZ"></div><span>Buzzer (23)</span></div>
+    </div>
+  </div>
+
+  <script>
+    function fmt(s){const m=Math.floor(s/60),sc=s%60;return String(m).padStart(2,'0')+':'+String(sc).padStart(2,'0');}
+    async function update(){
+      try{
+        const r=await fetch('/api/status');
+        const d=await r.json();
+        document.getElementById('timerDisplay').innerText=fmt(d.remainingSecs);
+        document.getElementById('stateLabel').innerText=d.stateStr;
+        document.getElementById('modeBadge').innerText=d.autoMode?'AUTO MODE':'MANUAL MODE';
+        document.getElementById('studentLabel').innerText='Active: '+d.studentName;
+        document.getElementById('distVal').innerText=d.distanceCm.toFixed(1)+' cm';
+        document.getElementById('pirVal').innerText=d.studentPresent?(d.pirMotion?'Moving':'Present'):'Away';
+        document.getElementById('pirVal').style.color=d.studentPresent?'var(--green)':'var(--amber)';
+        document.getElementById('studiedVal').innerText=d.studiedMinsToday+' mins';
+
+        const pEl=document.getElementById('postureVal');
+        if(d.postureAlert){
+          pEl.innerText='TOO CLOSE!'; pEl.style.color='var(--red)';
+        } else if(d.postureWaitingClearance){
+          pEl.innerText='Awaiting Safe Dist'; pEl.style.color='var(--amber)';
+        } else {
+          pEl.innerText=d.studentPresent?'Optimal Posture':'--'; pEl.style.color='var(--green)';
+        }
+
+        const box=document.getElementById('alarmBox');
+        if(d.continuousAlarm){
+          box.style.display='block';
+          document.getElementById('alarmMsg').innerText='🚨 CONTINUOUS ABSENCE ALARM!';
+        } else if(d.absenceWarning){
+          box.style.display='block';
+          document.getElementById('alarmMsg').innerText='⚠️ Student Absence Warning (Timer Paused)';
+        } else if(d.postureAlert){
+          box.style.display='block';
+          document.getElementById('alarmMsg').innerText='⚠️ Posture Warning: Sit Back!';
+        } else {
+          box.style.display='none';
+        }
+
+        document.getElementById('dotG').className='led-dot led-green'+(d.ledGreen?' active':'');
+        document.getElementById('dotB').className='led-dot led-blue'+(d.ledBlue?' active':'');
+        document.getElementById('dotR').className='led-dot led-red'+(d.ledRed?' active':'');
+        document.getElementById('dotZ').style.background=d.buzzerActive?'var(--amber)':'#1e293b';
+      }catch(e){}
+    }
+    async function sendCmd(act){
+      await fetch('/api/cmd?action='+act);
+      update();
+    }
+    async function manualToggle(target){
+      await fetch('/manual?autoMode=0&toggle='+target,{method:'POST'});
+      update();
+    }
+    setInterval(update, 500);
+    update();
+  </script>
+</body>
+</html>
+)rawliteral";
+
 void setupWebServer() {
-  // Root HTML Dashboard
+  auto handleOptions = []() {
+    sendCorsHeaders();
+    server.send(204);
+  };
+
+  server.on("/", HTTP_OPTIONS, handleOptions);
   server.on("/", HTTP_GET, []() {
+    sendCorsHeaders();
     server.send_P(200, "text/html", INDEX_HTML);
   });
 
-  // Live Telemetry API
+  server.on("/api/status", HTTP_OPTIONS, handleOptions);
   server.on("/api/status", HTTP_GET, []() {
     sendCorsHeaders();
     server.send(200, "application/json", buildStatusJson());
   });
 
-  // Control Actions API
-  server.on("/api/control", HTTP_POST, []() {
+  server.on("/status", HTTP_OPTIONS, handleOptions);
+  server.on("/status", HTTP_GET, []() {
     sendCorsHeaders();
-    String action = server.arg("action");
-    if (action == "startPause") {
-      handleShortButtonPress();
-    } else if (action == "reset") {
-      setTimerForState(STATE_IDLE);
-      triggerBuzzer(1, 80, 50);
-    } else if (action == "toggleMode") {
-      toggleOperatingMode();
-    } else if (action == "skipMode") {
-      if (currentState == STATE_BREAK) setTimerForState(STATE_STUDY);
-      else setTimerForState(STATE_BREAK);
-      triggerBuzzer(1, 80, 50);
-    } else if (action == "profile") {
-      int idx = server.arg("idx").toInt();
-      selectProfile(idx);
-    }
-    server.send(200, "application/json", "{\"ok\":true}");
+    server.send(200, "application/json", buildStatusJson());
   });
 
-  // Save Profile Settings API
-  server.on("/api/profile", HTTP_POST, []() {
+  server.on("/api/cmd", HTTP_OPTIONS, handleOptions);
+  server.on("/api/cmd", HTTP_GET, []() {
     sendCorsHeaders();
-    int idx = server.arg("idx").toInt();
-    if (idx >= 0 && idx < 3) {
-      if (server.hasArg("name") && server.arg("name").length() > 0) {
-        profiles[idx].name = server.arg("name");
-      }
-      if (server.hasArg("studyM")) {
-        profiles[idx].studyMins = constrain(server.arg("studyM").toInt(), 1, 180);
-      }
-      if (server.hasArg("breakM")) {
-        profiles[idx].breakMins = constrain(server.arg("breakM").toInt(), 1, 60);
-      }
-      if (server.hasArg("minCm")) {
-        profiles[idx].minPostureCm = constrain(server.arg("minCm").toInt(), 10, 60);
-      }
-      if (server.hasArg("buzzer")) {
-        profiles[idx].buzzerEnabled = (server.arg("buzzer") == "1" || server.arg("buzzer") == "true");
-      }
-      saveProfileToPrefs(idx);
-      if (idx == activeProfileIdx && currentState == STATE_IDLE) {
+    if (server.hasArg("action")) {
+      String act = server.arg("action");
+      if (act == "startPause" || act == "dismiss") {
+        handleShortButtonPress();
+      } else if (act == "toggleMode") {
+        handleLongButtonPress();
+      } else if (act == "reset") {
+        if (isAutoMode) {
+          manualOverrideActive = false;
+          manualBuzzerOn = false;
+        }
+        userPausedInAuto = false;
+        clearSensorAlerts();
         setTimerForState(STATE_IDLE);
       }
-      triggerBuzzer(2, 60, 60);
+      bleNotifyPending = true;
     }
-    server.send(200, "application/json", "{\"saved\":true}");
+    server.send(200, "application/json", "{\"status\":\"ok\"}");
   });
 
-  // Compatibility endpoint for external Android/PC Companion App (/config)
-  server.on("/config", HTTP_OPTIONS, []() {
+  server.on("/timer", HTTP_OPTIONS, handleOptions);
+  server.on("/timer", HTTP_POST, []() {
     sendCorsHeaders();
-    server.send(204);
+    String action = "";
+    String mode   = "";
+    if (server.hasArg("action")) {
+      action = server.arg("action");
+      action.trim();
+      action.toLowerCase();
+      if (action.length() == 0) {
+        server.send(400, "application/json", "{\"error\":\"Invalid timer action\"}");
+        return;
+      }
+    }
+    if (server.hasArg("mode")) {
+      mode = server.arg("mode");
+      mode.trim();
+      mode.toLowerCase();
+      if (mode != "study" && mode != "break") {
+        server.send(400, "application/json", "{\"error\":\"Invalid timer mode\"}");
+        return;
+      }
+    }
+
+    String body   = server.arg("plain");
+    if (body.length() > 0) {
+      StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
+      DeserializationError err = deserializeJson(doc, body);
+      if (err || !doc.is<JsonObject>()) {
+        server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
+        return;
+      }
+      if (doc.containsKey("action")) {
+        if (!doc["action"].is<const char*>()) {
+          server.send(400, "application/json", "{\"error\":\"Invalid timer action\"}");
+          return;
+        }
+        String jsonAction = String(doc["action"].as<const char*>());
+        jsonAction.trim();
+        jsonAction.toLowerCase();
+        if (jsonAction.length() == 0) {
+          server.send(400, "application/json", "{\"error\":\"Invalid timer action\"}");
+          return;
+        }
+        bool validJsonAction = (jsonAction == "start" || jsonAction == "pause" || jsonAction == "study" ||
+                                jsonAction == "break" || jsonAction == "mode"  || jsonAction == "reset" ||
+                                jsonAction == "toggle" || jsonAction == "dismiss");
+        if (!validJsonAction) {
+          server.send(400, "application/json", "{\"error\":\"Unknown timer action\"}");
+          return;
+        }
+        if (action.length() == 0) action = jsonAction;
+      }
+      if (doc.containsKey("mode")) {
+        if (!doc["mode"].is<const char*>()) {
+          server.send(400, "application/json", "{\"error\":\"Invalid timer mode\"}");
+          return;
+        }
+        String jsonMode = String(doc["mode"].as<const char*>());
+        jsonMode.trim();
+        jsonMode.toLowerCase();
+        if (jsonMode != "study" && jsonMode != "break") {
+          server.send(400, "application/json", "{\"error\":\"Invalid timer mode\"}");
+          return;
+        }
+        if (mode.length() == 0) mode = jsonMode;
+      }
+    }
+
+    bool validAction = (action == "start" || action == "pause" || action == "study" ||
+                        action == "break" || action == "mode"  || action == "reset" ||
+                        action == "toggle" || action == "dismiss" || action.length() == 0);
+    if (!validAction) {
+      server.send(400, "application/json", "{\"error\":\"Unknown timer action\"}");
+      return;
+    }
+
+    if (isAutoMode) {
+      manualOverrideActive = false;
+      manualBuzzerOn = false;
+    }
+
+    if (action == "start") {
+      clearSensorAlerts();
+      userPausedInAuto = false;
+      if (mode == "break") {
+        if (currentState == STATE_PAUSED && isBreakSession) {
+          currentState = STATE_BREAK;
+        } else if (currentState != STATE_BREAK) {
+          setTimerForState(STATE_BREAK);
+        }
+        lastSecondTickMs = millis();
+      } else if (mode == "study") {
+        if (currentState == STATE_PAUSED && !isBreakSession) {
+          currentState = STATE_STUDY;
+        } else if (currentState != STATE_STUDY) {
+          setTimerForState(STATE_STUDY);
+        }
+        lastPresenceSeenMs = millis();
+        studentPresent = true;
+        lastSecondTickMs = millis();
+      } else {
+        if (currentState == STATE_PAUSED) {
+          currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
+          if (currentState == STATE_STUDY) {
+            lastPresenceSeenMs = millis();
+            studentPresent = true;
+          }
+          lastSecondTickMs = millis();
+        } else if (currentState == STATE_IDLE) {
+          setTimerForState(isBreakSession ? STATE_BREAK : STATE_STUDY);
+          if (currentState == STATE_STUDY) {
+            lastPresenceSeenMs = millis();
+            studentPresent = true;
+          }
+          lastSecondTickMs = millis();
+        }
+      }
+      triggerBuzzer(1, 80, 50);
+    } else if (action == "pause") {
+      if (currentState == STATE_STUDY || currentState == STATE_BREAK) {
+        currentState = STATE_PAUSED;
+        userPausedInAuto = isAutoMode;
+        triggerBuzzer(1, 80, 50);
+      }
+    } else if (action == "study") {
+      clearSensorAlerts();
+      userPausedInAuto = false;
+      setTimerForState(STATE_STUDY);
+      lastPresenceSeenMs = millis();
+      studentPresent = true;
+      lastSecondTickMs = millis();
+      triggerBuzzer(1, 80, 50);
+    } else if (action == "break") {
+      clearSensorAlerts();
+      userPausedInAuto = false;
+      setTimerForState(STATE_BREAK);
+      lastSecondTickMs = millis();
+      triggerBuzzer(1, 80, 50);
+    } else if (action == "mode") {
+      clearSensorAlerts();
+      userPausedInAuto = false;
+      bool toBreak = (mode == "break") || (mode.length() == 0 && !isBreakSession && currentState != STATE_BREAK);
+      if (toBreak) {
+        setTimerForState(STATE_BREAK);
+        lastSecondTickMs = millis();
+      } else {
+        setTimerForState(STATE_IDLE);
+      }
+      triggerBuzzer(1, 80, 50);
+    } else if (action == "reset") {
+      clearSensorAlerts();
+      userPausedInAuto = false;
+      if (mode == "break") {
+        isBreakSession = true;
+        currentState = STATE_IDLE;
+        totalSessionSeconds = profiles[activeProfileIdx].breakMins * 60UL;
+        remainingSeconds = totalSessionSeconds;
+      } else {
+        setTimerForState(STATE_IDLE);
+      }
+      triggerBuzzer(1, 100, 50);
+    } else if (action == "toggle" || action == "dismiss" || action.length() == 0) {
+      handleShortButtonPress();
+    } else {
+      server.send(400, "application/json", "{\"error\":\"Unknown timer action\"}");
+      return;
+    }
+
+    bleNotifyPending = true;
+    server.send(200, "application/json", buildStatusJson());
   });
+
+  server.on("/config", HTTP_OPTIONS, handleOptions);
   server.on("/config", HTTP_POST, []() {
     sendCorsHeaders();
+    uint8_t targetIdx = activeProfileIdx;
+    bool hasExplicitIdx = false;
+    if (server.hasArg("profileIdx")) {
+      String idxStr = server.arg("profileIdx");
+      idxStr.trim();
+      if (idxStr.length() == 1 && idxStr[0] >= '0' && idxStr[0] <= '2') {
+        targetIdx = (uint8_t)(idxStr[0] - '0');
+        hasExplicitIdx = true;
+      } else {
+        server.send(400, "application/json", "{\"error\":\"Invalid profileIdx (0..2)\"}");
+        return;
+      }
+    }
+
     String body = server.arg("plain");
-    UserProfile& p = profiles[activeProfileIdx];
+    if (body.length() > 0) {
+      StaticJsonDocument<512> doc;
+      DeserializationError err = deserializeJson(doc, body);
+      if (err || !doc.is<JsonObject>()) {
+        server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
+        return;
+      }
 
-    // Lightweight JSON key extractor
-    int sIdx = body.indexOf("\"studyDurationMins\":");
-    if (sIdx != -1) p.studyMins = constrain(body.substring(sIdx + 20).toInt(), 1, 180);
+      String incomingName = "";
+      if (doc.containsKey("studentName")) {
+        if (!doc["studentName"].is<const char*>()) {
+          server.send(400, "application/json", "{\"error\":\"Invalid studentName\"}");
+          return;
+        }
+        incomingName = String(doc["studentName"].as<const char*>());
+        incomingName.trim();
+        incomingName = truncateUtf8(incomingName, 32);
 
-    int bIdx = body.indexOf("\"breakDurationMins\":");
-    if (bIdx != -1) p.breakMins = constrain(body.substring(bIdx + 20).toInt(), 1, 60);
+        if (incomingName.length() > 0 && isLegacyDummyName(incomingName)) {
+          server.send(400, "application/json", "{\"error\":\"Legacy placeholder name rejected\"}");
+          return;
+        }
+      }
 
-    int dIdx = body.indexOf("\"minPostureDistCm\":");
-    if (dIdx != -1) p.minPostureCm = constrain(body.substring(dIdx + 19).toInt(), 10, 60);
+      if ((doc.containsKey("studyDurationMins") && !doc["studyDurationMins"].is<int>()) ||
+          (doc.containsKey("breakDurationMins") && !doc["breakDurationMins"].is<int>()) ||
+          (doc.containsKey("minPostureDistCm")  && !doc["minPostureDistCm"].is<int>())) {
+        server.send(400, "application/json", "{\"error\":\"Invalid numeric config value\"}");
+        return;
+      }
+      if ((doc.containsKey("postureAlertEnabled") && !doc["postureAlertEnabled"].is<bool>()) ||
+          (doc.containsKey("buzzerEnabled")       && !doc["buzzerEnabled"].is<bool>()) ||
+          (doc.containsKey("ledEnabled")          && !doc["ledEnabled"].is<bool>())) {
+        server.send(400, "application/json", "{\"error\":\"Invalid boolean config value\"}");
+        return;
+      }
 
-    int zIdx = body.indexOf("\"buzzerEnabled\":");
-    if (zIdx != -1) p.buzzerEnabled = body.substring(zIdx + 16, zIdx + 22).indexOf("true") != -1;
+      if (incomingName.length() > 0) {
+        if (!hasExplicitIdx) {
+          int matchIdx = -1;
+          for (uint8_t i = 0; i < 3; i++) {
+            if (profiles[i].name.equalsIgnoreCase(incomingName)) {
+              matchIdx = i;
+              break;
+            }
+          }
+          if (matchIdx != -1) {
+            targetIdx = (uint8_t)matchIdx;
+          } else if (!isDefaultSlotName(targetIdx, profiles[targetIdx].name)) {
+            // Active slot already occupied; allocate unused default slot ("Student", "Profile 2", "Profile 3")
+            for (uint8_t i = 0; i < 3; i++) {
+              if (isDefaultSlotName(i, profiles[i].name)) {
+                targetIdx = i;
+                break;
+              }
+            }
+          }
+        }
+        if (!profiles[targetIdx].name.equalsIgnoreCase(incomingName) &&
+            !isDefaultSlotName(targetIdx, profiles[targetIdx].name)) {
+          profiles[targetIdx].studiedSecsToday = 0;
+        }
+        profiles[targetIdx].name = incomingName;
+      }
 
-    saveProfileToPrefs(activeProfileIdx);
-    if (currentState == STATE_IDLE) setTimerForState(STATE_IDLE);
+      activeProfileIdx = targetIdx;
+      UserProfile& target = profiles[activeProfileIdx];
+      if (doc.containsKey("studyDurationMins"))   target.studyMins           = constrain(doc["studyDurationMins"].as<int>(), 1, 180);
+      if (doc.containsKey("breakDurationMins"))   target.breakMins           = constrain(doc["breakDurationMins"].as<int>(), 1, 60);
+      if (doc.containsKey("minPostureDistCm"))    target.minPostureCm        = constrain(doc["minPostureDistCm"].as<int>(), 10, 80);
+      if (doc.containsKey("postureAlertEnabled")) target.postureAlertEnabled = doc["postureAlertEnabled"].as<bool>();
+      if (doc.containsKey("buzzerEnabled"))       target.buzzerEnabled       = doc["buzzerEnabled"].as<bool>();
+      if (doc.containsKey("ledEnabled"))          target.ledEnabled          = doc["ledEnabled"].as<bool>();
+      saveProfileToPrefs(activeProfileIdx);
+    } else {
+      activeProfileIdx = targetIdx;
+    }
+
+    saveSystemStateToPrefs();
+    if (currentState == STATE_IDLE) {
+      if (isBreakSession) {
+        totalSessionSeconds = profiles[activeProfileIdx].breakMins * 60UL;
+        remainingSeconds = totalSessionSeconds;
+      } else {
+        setTimerForState(STATE_IDLE);
+      }
+    }
     triggerBuzzer(2, 60, 60);
-    server.send(200, "application/json", "{\"status\":\"synced\"}");
+    bleNotifyPending = true;
+    server.send(200, "application/json", buildStatusJson());
+  });
+
+  server.on("/manual", HTTP_OPTIONS, handleOptions);
+  server.on("/manual", HTTP_POST, []() {
+    sendCorsHeaders();
+    String body = server.arg("plain");
+    StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
+    bool hasJson = false;
+    if (body.length() > 0) {
+      DeserializationError err = deserializeJson(doc, body);
+      if (err || !doc.is<JsonObject>()) {
+        server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
+        return;
+      }
+      hasJson = true;
+    }
+
+    String toggleTarget = "";
+    bool validToggle = false;
+    if (server.hasArg("toggle")) {
+      toggleTarget = server.arg("toggle");
+      toggleTarget.trim();
+      toggleTarget.toLowerCase();
+      validToggle = (toggleTarget == "green" || toggleTarget == "blue" ||
+                     toggleTarget == "red"   || toggleTarget == "buzzer");
+      if (!validToggle) {
+        server.send(400, "application/json", "{\"error\":\"Invalid toggle target\"}");
+        return;
+      }
+    }
+
+    if (hasJson && doc.containsKey("toggle")) {
+      if (!doc["toggle"].is<const char*>()) {
+        server.send(400, "application/json", "{\"error\":\"Invalid toggle target\"}");
+        return;
+      }
+      String jsonToggle = String(doc["toggle"].as<const char*>());
+      jsonToggle.trim();
+      jsonToggle.toLowerCase();
+      bool validJsonToggle = (jsonToggle == "green" || jsonToggle == "blue" ||
+                              jsonToggle == "red"   || jsonToggle == "buzzer");
+      if (!validJsonToggle) {
+        server.send(400, "application/json", "{\"error\":\"Invalid toggle target\"}");
+        return;
+      }
+      if (!validToggle) {
+        toggleTarget = jsonToggle;
+        validToggle = true;
+      }
+    }
+
+    if (hasJson && doc.containsKey("autoMode") && !doc["autoMode"].is<bool>()) {
+      server.send(400, "application/json", "{\"error\":\"Invalid autoMode\"}");
+      return;
+    }
+
+    bool hasAutoArg = server.hasArg("autoMode") || (hasJson && doc.containsKey("autoMode"));
+    if (server.hasArg("autoMode")) {
+      String am = server.arg("autoMode");
+      am.trim();
+      am.toLowerCase();
+      if (am != "1" && am != "true" && am != "0" && am != "false") {
+        server.send(400, "application/json", "{\"error\":\"Invalid autoMode\"}");
+        return;
+      }
+      isAutoMode = (am == "1" || am == "true");
+    } else if (hasJson && doc.containsKey("autoMode")) {
+      isAutoMode = doc["autoMode"].as<bool>();
+    }
+
+    // Auto-enter Manual mode if valid toggle provided without explicit autoMode
+    if (!hasAutoArg && validToggle) {
+      isAutoMode = false;
+    }
+
+    if (isAutoMode) {
+      manualOverrideActive = false;
+      manualBuzzerOn = false;
+      userPausedInAuto = false;
+    } else {
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      if (validToggle) {
+        if (!manualOverrideActive) {
+          bool g, b, r;
+          updateLEDs(g, b, r);
+          manualLedGreen = g;
+          manualLedBlue  = b;
+          manualLedRed   = r;
+          manualOverrideActive = true;
+        }
+        if (toggleTarget == "green")       manualLedGreen = !manualLedGreen;
+        else if (toggleTarget == "blue")   manualLedBlue  = !manualLedBlue;
+        else if (toggleTarget == "red")    manualLedRed   = !manualLedRed;
+        else if (toggleTarget == "buzzer") {
+          manualBuzzerOn = !manualBuzzerOn;
+          buzzer.beepsRemaining = 0;
+          if (!manualBuzzerOn) {
+            digitalWrite(PIN_BUZZER, LOW);
+          }
+        }
+      }
+    }
+
+    saveSystemStateToPrefs();
+    bool g, b, r;
+    updateLEDs(g, b, r);
+    updateBuzzerEngine();
+    if ((hasAutoArg || validToggle) && toggleTarget != "buzzer" && !(!isAutoMode && manualOverrideActive && manualBuzzerOn)) {
+      triggerBuzzer(1, 50, 40);
+    }
+    bleNotifyPending = true;
+    server.send(200, "application/json", buildStatusJson());
+  });
+
+  server.onNotFound([]() {
+    sendCorsHeaders();
+    if (server.method() == HTTP_OPTIONS) {
+      server.send(204);
+    } else {
+      server.send(404, "application/json", "{\"error\":\"Not Found\"}");
+    }
   });
 
   server.begin();
 }
 
-// ======================= 11. SETUP & INITIALIZATION ========================
+// ======================= 12. MAIN SETUP ====================================
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n=== Starting StudyMonitor ESP32 Firmware ===");
+  Serial.println("\n=== StudySense Smart Monitor Firmware v3.0 Initializing ===");
 
-  // Configure GPIO Pins
   pinMode(PIN_PIR, INPUT);
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
@@ -721,132 +1435,284 @@ void setup() {
   pinMode(PIN_LED_GREEN, OUTPUT);
   pinMode(PIN_LED_BLUE, OUTPUT);
   pinMode(PIN_LED_RED, OUTPUT);
+  pinMode(PIN_ONBOARD_LED, OUTPUT);
 
   digitalWrite(PIN_TRIG, LOW);
   digitalWrite(PIN_BUZZER, LOW);
+  digitalWrite(PIN_ONBOARD_LED, HIGH);
 
-  // Load saved profiles & mode from NVS Preferences
+  // 1. Startup Hardware Verification Test: Cycle LEDs and Beep Buzzer
+  Serial.println("[SELF-TEST] Testing LEDs and Buzzer on boot...");
+  digitalWrite(PIN_LED_GREEN, HIGH);
+  delay(250);
+  digitalWrite(PIN_LED_GREEN, LOW);
+
+  digitalWrite(PIN_LED_BLUE, HIGH);
+  delay(250);
+  digitalWrite(PIN_LED_BLUE, LOW);
+
+  digitalWrite(PIN_LED_RED, HIGH);
+  delay(250);
+  digitalWrite(PIN_LED_RED, LOW);
+
+  // Short welcome beep
+  digitalWrite(PIN_BUZZER, HIGH);
+  delay(120);
+  digitalWrite(PIN_BUZZER, LOW);
+
+  // STARTUP RULE: Blue LED ON (Standby Indication)
+  digitalWrite(PIN_LED_GREEN, LOW);
+  digitalWrite(PIN_LED_BLUE, HIGH);
+  digitalWrite(PIN_LED_RED, LOW);
+  digitalWrite(PIN_ONBOARD_LED, LOW);
+
+  // Load NVS profile data & persisted operating mode (default Manual when unset)
   loadAllProfilesFromPrefs();
-  setTimerForState(STATE_IDLE);
 
-  // Start Wi-Fi SoftAP at 192.168.4.1
+  // Always boot into Standby timer state
+  currentState = STATE_IDLE;
+  manualOverrideActive = false;
+  manualBuzzerOn = false;
+  userPausedInAuto = false;
+  setTimerForState(STATE_IDLE);
+  {
+    bool g, b, r;
+    updateLEDs(g, b, r);
+  }
+
+  // Wi-Fi SoftAP
   WiFi.mode(WIFI_AP);
   WiFi.softAPConfig(local_IP, gateway, subnet);
   WiFi.softAP(AP_SSID, AP_PASS);
-  Serial.print("Wi-Fi AP Started! SSID: ");
+  Serial.print("[Wi-Fi AP Online] SSID: ");
   Serial.print(AP_SSID);
-  Serial.print(" | Dashboard URL: http://");
+  Serial.print(" | IP: http://");
   Serial.println(WiFi.softAPIP());
 
-  // Start Web Server
+  // Embedded Web Server
   setupWebServer();
 
-  // Initialize BLE Peripheral ("StudyMonitor")
+  // BLE Peripheral
   BLEDevice::init("StudyMonitor");
+  BLEDevice::setMTU(256);
   pServer = BLEDevice::createServer();
   pServer->setCallbacks(new ServerCallbacks());
-
   BLEService* pService = pServer->createService(BLE_SERVICE_UUID);
   pStatusChar = pService->createCharacteristic(
-    BLE_CHAR_STATUS_UUID,
-    BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
+      BLE_CHAR_STATUS_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
   );
   pStatusChar->addDescriptor(new BLE2902());
 
   pCommandChar = pService->createCharacteristic(
-    BLE_CHAR_COMMAND_UUID,
-    BLECharacteristic::PROPERTY_WRITE
+      BLE_CHAR_COMMAND_UUID,
+      BLECharacteristic::PROPERTY_WRITE
   );
   pCommandChar->setCallbacks(new CommandCallbacks());
-
   pService->start();
+  publishBleStatus(false);
+
   BLEAdvertising* pAdvertising = BLEDevice::getAdvertising();
   pAdvertising->addServiceUUID(BLE_SERVICE_UUID);
   pAdvertising->setScanResponse(true);
   BLEDevice::startAdvertising();
-  Serial.println("BLE Peripheral 'StudyMonitor' Advertising Started.");
 
-  // Startup LED & Buzzer Greeting
-  triggerBuzzer(2, 80, 80);
-  lastPresenceSeenMs = millis();
+  Serial.print("[SYSTEM READY] Mode: ");
+  Serial.print(isAutoMode ? "AUTO" : "MANUAL");
+  Serial.println(" | Standby mode active. Press push button (GPIO 22) to start study!");
 }
 
-// ======================= 12. MAIN NON-BLOCKING LOOP ========================
+// ======================= 13. MAIN LOOP =====================================
 void loop() {
+  server.handleClient();
+  updateBuzzerEngine();
   unsigned long now = millis();
 
-  // 1. Process HTTP Web Server Requests
-  server.handleClient();
-
-  // 2. Process Active Buzzer Engine
-  updateBuzzerEngine();
-
-  // 3. Read Push Button (GPIO 22): Short Press = Start/Pause, Long Press = Toggle Auto/Manual
-  bool reading = digitalRead(PIN_BUTTON);
-  if (reading == LOW && lastBtnReading == HIGH) {
-    // Button just pressed down
-    btnPressStartMs = now;
-    longPressHandled = false;
-  } else if (reading == LOW && !longPressHandled) {
-    // Button held down: check for 1.2s long press
-    if (now - btnPressStartMs >= 1200) {
-      longPressHandled = true;
-      toggleOperatingMode();
-    }
-  } else if (reading == HIGH && lastBtnReading == LOW) {
-    // Button released: if it wasn't a long press and held > 40ms (debounce), handle short press
-    if (!longPressHandled && (now - btnPressStartMs >= 40)) {
+  // 0. Interactive USB Serial Command Listener
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\n');
+    cmd.trim();
+    cmd.toUpperCase();
+    if (cmd == "START" || cmd == "TAP") {
+      Serial.println("[SERIAL CMD] Simulating Button Tap -> Starting / Pausing Session");
       handleShortButtonPress();
+    } else if (cmd == "TEST") {
+      Serial.println("[SERIAL CMD] Running Full Hardware Cycle Test (Green -> Blue -> Red -> Buzzer)...");
+      digitalWrite(PIN_LED_GREEN, HIGH); delay(350); digitalWrite(PIN_LED_GREEN, LOW);
+      digitalWrite(PIN_LED_BLUE, HIGH); delay(350); digitalWrite(PIN_LED_BLUE, LOW);
+      digitalWrite(PIN_LED_RED, HIGH); delay(350); digitalWrite(PIN_LED_RED, LOW);
+      triggerBuzzer(2, 120, 80);
+    } else if (cmd == "BEEP") {
+      Serial.println("[SERIAL CMD] Test Beep");
+      triggerBuzzer(1, 100, 50);
+    } else if (cmd == "AUTO") {
+      isAutoMode = true;
+      manualOverrideActive = false;
+      manualBuzzerOn = false;
+      userPausedInAuto = false;
+      Serial.println("[SERIAL CMD] Switched to AUTOMATIC mode");
+      saveSystemStateToPrefs();
+      bleNotifyPending = true;
+    } else if (cmd == "MANUAL") {
+      isAutoMode = false;
+      userPausedInAuto = false;
+      clearSensorAlerts();
+      Serial.println("[SERIAL CMD] Switched to MANUAL mode");
+      saveSystemStateToPrefs();
+      bleNotifyPending = true;
     }
   }
-  lastBtnReading = reading;
 
-  // 4. Read PIR & Ultrasonic Sensors every 250ms
-  if (now - lastSensorReadMs >= 250) {
+  // 1. Physical Push Button (GPIO 22, INPUT_PULLUP, Active LOW)
+  uint8_t btnEvent = stepButtonDebouncer(btnDebouncer, digitalRead(PIN_BUTTON), now);
+  if (btnEvent == 1) {
+    Serial.println("[BTN] Short press (<1000ms) -> Executing action!");
+    handleShortButtonPress();
+  } else if (btnEvent == 2) {
+    Serial.println("[BTN] Long press (>=1000ms) -> Executing mode/alarm action!");
+    handleLongButtonPress();
+  }
+
+  // 2. High-Speed Sensor Sampling & Smart Fusion (Every 80ms)
+  if (now - lastSensorReadMs >= SENSOR_INTERVAL_MS) {
     lastSensorReadMs = now;
     UserProfile& p = profiles[activeProfileIdx];
+    bool prevPresent = studentPresent;
+    PostureState prevPosture = postureState;
+    AbsenceState prevAbsence = absenceState;
+    SessionState prevState = currentState;
 
     livePirMotion = (digitalRead(PIN_PIR) == HIGH);
-    float rawCm = readUltrasonicCm();
-    // Smooth distance reading (exponential filter)
-    liveDistanceCm = (0.65f * liveDistanceCm) + (0.35f * rawCm);
-
-    // Presence logic: Student is present if PIR sees motion OR ultrasonic sees person within desk range
-    bool detectedNow = livePirMotion || (liveDistanceCm <= p.maxPresenceCm);
-    if (detectedNow) {
-      lastPresenceSeenMs = now;
-      studentPresent = true;
-    } else if (now - lastPresenceSeenMs >= PRESENCE_TIMEOUT_MS) {
-      studentPresent = false;
+    if (livePirMotion) {
+      lastPirMotionMs = now;
     }
 
-    // Posture Alert Logic: Student leaning closer than profile's minPostureCm
-    if (liveDistanceCm < p.minPostureCm) {
-      if (badPostureStartMs == 0) badPostureStartMs = now;
-      if (now - badPostureStartMs >= POSTURE_DEBOUNCE_MS) {
-        postureAlertActive = true;
-        // Sound warning beep every 3 seconds while leaning too close
-        if (now - lastPostureBeepMs >= 3000) {
-          lastPostureBeepMs = now;
-          triggerBuzzer(1, 180, 100);
+    float rawCm = readUltrasonicCm();
+    if (rawCm < 390.0f) {
+      // 35% previous, 65% new for fast agile sensing
+      liveDistanceCm = (0.35f * liveDistanceCm) + (0.65f * rawCm);
+    } else {
+      liveDistanceCm = (0.35f * liveDistanceCm) + (0.65f * 400.0f);
+    }
+
+    // MULTI-SENSOR HUMAN FUSION:
+    // Requires PIR motion + human distance (15cm to maxPresenceCm) to establish presence
+    bool inHumanRange = (liveDistanceCm >= 15.0f && liveDistanceCm <= p.maxPresenceCm);
+
+    if (livePirMotion && inHumanRange) {
+      lastPresenceSeenMs = now;
+      studentPresent = true;
+    } else if (studentPresent) {
+      // Student is seated: allow quiet studying if distance is maintained and motion seen recently
+      if (inHumanRange && (now - lastPirMotionMs < 5000)) {
+        lastPresenceSeenMs = now;
+      } else if (now - lastPresenceSeenMs >= 2500) {
+        studentPresent = false;
+      }
+    }
+
+    if (!studentPresent) {
+      userPausedInAuto = false;
+    }
+
+    // -------------------------------------------------------------
+    // ALERT SYSTEM A: POSTURE WARNING (Auto Mode Only)
+    // -------------------------------------------------------------
+    if (isAutoMode && currentState == STATE_STUDY && studentPresent && absenceState == ABSENCE_NORMAL && p.postureAlertEnabled) {
+      if (postureState == POSTURE_NORMAL) {
+        if (liveDistanceCm < p.minPostureCm) {
+          if (badPostureDebounceMs == 0) badPostureDebounceMs = now;
+          if (now - badPostureDebounceMs >= 350) { // 350ms confirmation
+            postureState = POSTURE_WARNING_ACTIVE;
+            postureWarningStartMs = now;
+            badPostureDebounceMs = 0;
+            triggerBuzzer(1, 150, 50); // Warning alert beep
+          }
+        } else {
+          badPostureDebounceMs = 0;
+        }
+      } else if (postureState == POSTURE_WARNING_ACTIVE) {
+        // RED LED ON for exactly 3 seconds
+        if (now - postureWarningStartMs >= 3000) {
+          postureState = POSTURE_WAITING_CLEARANCE;
+          safeDistanceClearMs = 0;
+        }
+      } else if (postureState == POSTURE_WAITING_CLEARANCE) {
+        // RED OFF: Wait for safe distance clearance (> minPostureCm)
+        if (liveDistanceCm >= p.minPostureCm) {
+          if (safeDistanceClearMs == 0) safeDistanceClearMs = now;
+          if (now - safeDistanceClearMs >= 500) { // 500ms stable safe posture
+            postureState = POSTURE_NORMAL;
+            safeDistanceClearMs = 0;
+          }
+        } else {
+          safeDistanceClearMs = 0;
         }
       }
     } else {
-      badPostureStartMs = 0;
-      postureAlertActive = false;
+      postureState = POSTURE_NORMAL;
+      badPostureDebounceMs = 0;
+      safeDistanceClearMs = 0;
     }
 
-    // AUTO Mode State Transitions based on Presence
-    if (isAutoMode) {
-      if (studentPresent && (currentState == STATE_IDLE || currentState == STATE_PAUSED)) {
-        // Student sat down at desk -> Auto-start or auto-resume study timer!
-        currentState = STATE_STUDY;
-        triggerBuzzer(1, 60, 50);
-      } else if (!studentPresent && currentState == STATE_STUDY) {
-        // Student walked away -> Auto-pause study timer!
-        currentState = STATE_PAUSED;
-        triggerBuzzer(1, 200, 100);
+    // -------------------------------------------------------------
+    // ALERT SYSTEM B: STUDENT ABSENCE & CONTINUOUS ALARM (Auto Mode Only)
+    // -------------------------------------------------------------
+    if (isAutoMode && currentState == STATE_STUDY) {
+      if (!studentPresent) {
+        if (absenceState == ABSENCE_NORMAL) {
+          absenceState = ABSENCE_STAGE_WARNING;
+          absenceStageStartMs = now;
+        } else if (absenceState == ABSENCE_STAGE_WARNING) {
+          // Stage 1: Red LED glows for 5 seconds (study timer paused)
+          if (now - absenceStageStartMs >= 5000) {
+            absenceState = ABSENCE_STAGE_GRACE;
+            absenceStageStartMs = now;
+          }
+        } else if (absenceState == ABSENCE_STAGE_GRACE) {
+          // Stage 2: 3 seconds grace gap
+          if (now - absenceStageStartMs >= 3000) {
+            absenceState = ABSENCE_CONTINUOUS_ALARM;
+            Serial.println("[ALARM] Continuous Absence Alarm Triggered!");
+          }
+        }
+        // Stage 3: ABSENCE_CONTINUOUS_ALARM keeps buzzer and Red LED firing
+      } else {
+        // Student returned to desk!
+        if (absenceState != ABSENCE_NORMAL) {
+          absenceState = ABSENCE_NORMAL;
+          if (!(!isAutoMode && manualOverrideActive && manualBuzzerOn)) {
+            digitalWrite(PIN_BUZZER, LOW);
+          }
+          Serial.println("[ALARM] Student Returned -> Alarm Automatically Cleared");
+        }
       }
+    } else {
+      absenceState = ABSENCE_NORMAL;
+      if (!(!isAutoMode && manualOverrideActive && manualBuzzerOn) &&
+          digitalRead(PIN_BUZZER) == HIGH && buzzer.beepsRemaining == 0) {
+        digitalWrite(PIN_BUZZER, LOW);
+      }
+    }
+
+    // AUTO Mode Transitions (Only if user explicitly enabled Auto Mode)
+    if (isAutoMode) {
+      if (studentPresent && !userPausedInAuto && (currentState == STATE_IDLE || currentState == STATE_PAUSED)) {
+        if (currentState == STATE_IDLE) {
+          setTimerForState(STATE_STUDY);
+        } else {
+          currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
+        }
+        lastSecondTickMs = now;
+        triggerBuzzer(1, 60, 50);
+      }
+    }
+
+    if (studentPresent != prevPresent ||
+        postureState != prevPosture ||
+        absenceState != prevAbsence ||
+        currentState != prevState) {
+      bleNotifyPending = true;
     }
 
     // Update Physical LEDs (Green=26, Blue=25, Red=33)
@@ -854,52 +1720,55 @@ void loop() {
     updateLEDs(g, b, r);
   }
 
-  // 5. 1-Second Countdown Timer Engine
+  // 3. 1-Second Countdown Timer Engine
   if (now - lastSecondTickMs >= 1000) {
     lastSecondTickMs = now;
 
-    if (currentState == STATE_STUDY || currentState == STATE_BREAK) {
+    // Study countdown runs uninterrupted in Manual Mode; absence freezes timer only in Auto Mode
+    if (currentState == STATE_STUDY && (!isAutoMode || absenceState == ABSENCE_NORMAL)) {
       if (remainingSeconds > 0) {
         remainingSeconds--;
-
-        // Track accumulated study seconds for the active profile
-        if (currentState == STATE_STUDY) {
-          profiles[activeProfileIdx].studiedSecsToday++;
-          // Save accumulated time to Flash every 60 seconds to protect NVS wear
-          if (profiles[activeProfileIdx].studiedSecsToday % 60 == 0) {
-            saveProfileToPrefs(activeProfileIdx);
-          }
+        profiles[activeProfileIdx].studiedSecsToday++;
+        if (profiles[activeProfileIdx].studiedSecsToday % 60 == 0) {
+          saveProfileToPrefs(activeProfileIdx);
         }
       } else {
-        // Timer reached 00:00!
+        // Study interval completed (00:00)
         triggerBuzzer(3, 220, 120);
-        if (currentState == STATE_STUDY) {
-          // Automatically transition from Study to Break
-          saveProfileToPrefs(activeProfileIdx);
-          setTimerForState(STATE_BREAK);
-        } else {
-          // Break finished -> Transition back to Study (if Auto & Present) or Idle
-          if (isAutoMode && studentPresent) {
-            setTimerForState(STATE_STUDY);
-          } else {
-            setTimerForState(STATE_IDLE);
-          }
-        }
+        saveProfileToPrefs(activeProfileIdx);
+        setTimerForState(STATE_BREAK);
+      }
+    } else if (currentState == STATE_BREAK) {
+      if (remainingSeconds > 0) {
+        remainingSeconds--;
+      } else {
+        triggerBuzzer(2, 200, 100);
+        setTimerForState(STATE_IDLE);
       }
     }
   }
 
-  // 6. Push Live BLE Notifications every 2 seconds if a BLE client is connected
-  if (bleClientConnected && (now - lastBleNotifyMs >= 2000)) {
-    lastBleNotifyMs = now;
-    String compactTele = String("P:") + activeProfileIdx +
-                         ",M:" + (isAutoMode ? "A" : "M") +
-                         ",S:" + getStateString(currentState) +
-                         ",T:" + remainingSeconds +
-                         ",D:" + String(liveDistanceCm, 0) +
-                         ",PIR:" + (studentPresent ? "1" : "0") +
-                         ",AL:" + (postureAlertActive ? "1" : "0");
-    pStatusChar->setValue(compactTele.c_str());
-    pStatusChar->notify();
+  // 4. BLE Telemetry Notifications (Immediate on state transition + 1000ms periodic)
+  if (bleNotifyPending || (bleClientConnected && (now - lastBleNotifyMs >= 1000))) {
+    bleNotifyPending = false;
+    publishBleStatus(bleClientConnected);
+  }
+
+  // 5. Serial Heartbeat Diagnostics (Every 1000ms)
+  static unsigned long lastHeartbeatLogMs = 0;
+  static bool onboardLedState = false;
+  if (now - lastHeartbeatLogMs >= 1000) {
+    lastHeartbeatLogMs = now;
+    onboardLedState = !onboardLedState;
+    digitalWrite(PIN_ONBOARD_LED, onboardLedState ? HIGH : LOW);
+    Serial.printf("[HEARTBEAT] State:%-8s | Dist:%5.1fcm | PIR:%d | Present:%d | Btn:%d | LEDs(G:%d B:%d R:%d)\n",
+                  getStateString(currentState),
+                  liveDistanceCm,
+                  livePirMotion ? 1 : 0,
+                  studentPresent ? 1 : 0,
+                  digitalRead(PIN_BUTTON),
+                  digitalRead(PIN_LED_GREEN),
+                  digitalRead(PIN_LED_BLUE),
+                  digitalRead(PIN_LED_RED));
   }
 }
