@@ -156,6 +156,17 @@ uint8_t presenceConfirmCount = 0;
 float lastStableIdleDistCm = 400.0f;
 unsigned long idleDistWindowStartMs = 0;
 
+// 5-second Study Session Auto-Calibration (locks distance permanently once Study Mode begins)
+constexpr unsigned long STUDY_CALIB_DURATION_MS = 5000UL;
+bool studyCalibrating = false;
+bool sessionCalibrated = false;
+unsigned long studyCalibStartMs = 0;
+float studyCalibDistSum = 0.0f;
+uint16_t studyCalibSampleCount = 0;
+float calibratedBaselineCm = 45.0f;
+float sessionMinPostureCm = 30.0f;
+float sessionMaxPresenceCm = 85.0f;
+
 // Timing Trackers (Non-blocking millis)
 unsigned long lastSensorReadMs   = 0;
 unsigned long lastSecondTickMs   = 0;
@@ -200,6 +211,8 @@ void updateBuzzerEngine();
 void handleShortButtonPress();
 void handleLongButtonPress();
 void setTimerForState(SessionState newState);
+void resetStudySessionCalibration();
+void beginStudySessionCalibration();
 void updateLEDs(bool& outGreen, bool& outBlue, bool& outRed);
 void saveProfileToPrefs(uint8_t idx);
 void loadAllProfilesFromPrefs();
@@ -419,7 +432,16 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
         manualBuzzerOn = false;
       }
       userPausedInAuto = false;
-      if (currentState == STATE_PAUSED && isBreakSession) {
+      if (currentState == STATE_PAUSED && !isBreakSession) {
+        currentState = STATE_STUDY;
+        beginStudySessionCalibration();
+        if (!isAutoMode) {
+          lastPresenceSeenMs = millis();
+          studentPresent = true;
+        }
+        lastSecondTickMs = millis();
+        triggerBuzzer(1, 80, 50);
+      } else if (currentState == STATE_PAUSED && isBreakSession) {
         currentState = STATE_BREAK;
         lastSecondTickMs = millis();
         triggerBuzzer(1, 80, 50);
@@ -749,10 +771,7 @@ void handleShortButtonPress() {
     currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
     if (currentState == STATE_STUDY) {
       buttonSessionActive = true;
-      lastPresenceSeenMs = millis();
-      studentPresent = true;
-      sessionSawPresence = true;
-      lastStableIdleDistCm = 400.0f;
+      beginStudySessionCalibration();
     }
     lastSecondTickMs = millis();
     triggerBuzzer(1, 80, 50);
@@ -794,6 +813,28 @@ void handleLongButtonPress() {
   Serial.println(isAutoMode ? "AUTOMATIC" : "MANUAL");
 }
 
+void resetStudySessionCalibration() {
+  studyCalibrating = false;
+  sessionCalibrated = false;
+  studyCalibStartMs = 0;
+  studyCalibDistSum = 0.0f;
+  studyCalibSampleCount = 0;
+  sessionMinPostureCm = (float)profiles[activeProfileIdx].minPostureCm;
+  sessionMaxPresenceCm = (float)profiles[activeProfileIdx].maxPresenceCm;
+}
+
+void beginStudySessionCalibration() {
+  resetStudySessionCalibration();
+  studyCalibrating = true;
+  studyCalibStartMs = millis();
+  clearSensorAlerts();
+  studentPresent = true;
+  sessionSawPresence = true;
+  lastPresenceSeenMs = studyCalibStartMs;
+  lastStableIdleDistCm = 400.0f;
+  Serial.println("[CALIB] Study Mode started -> Auto-detecting user distance for 5s (alerts muted)...");
+}
+
 void setTimerForState(SessionState newState) {
   currentState = newState;
   UserProfile& p = profiles[activeProfileIdx];
@@ -804,16 +845,18 @@ void setTimerForState(SessionState newState) {
     totalSessionSeconds = p.studyMins * 60UL;
     remainingSeconds = totalSessionSeconds;
     sessionSawPresence = false;
+    resetStudySessionCalibration();
   } else if (newState == STATE_STUDY) {
     isBreakSession = false;
     totalSessionSeconds = p.studyMins * 60UL;
     remainingSeconds = totalSessionSeconds;
-    sessionSawPresence = studentPresent;
+    beginStudySessionCalibration();
   } else if (newState == STATE_BREAK) {
     isBreakSession = true;
     totalSessionSeconds = p.breakMins * 60UL;
     remainingSeconds = totalSessionSeconds;
     sessionSawPresence = false;
+    resetStudySessionCalibration();
   }
   userPausedInAuto = false;
   bleNotifyPending = true;
@@ -1594,6 +1637,7 @@ void setupWebServer() {
       } else if (mode == "study") {
         if (currentState == STATE_PAUSED && !isBreakSession) {
           currentState = STATE_STUDY;
+          beginStudySessionCalibration();
         } else if (currentState != STATE_STUDY) {
           setTimerForState(STATE_STUDY);
         }
@@ -1605,9 +1649,12 @@ void setupWebServer() {
       } else {
         if (currentState == STATE_PAUSED) {
           currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
-          if (currentState == STATE_STUDY && !isAutoMode) {
-            lastPresenceSeenMs = millis();
-            studentPresent = true;
+          if (currentState == STATE_STUDY) {
+            beginStudySessionCalibration();
+            if (!isAutoMode) {
+              lastPresenceSeenMs = millis();
+              studentPresent = true;
+            }
           }
           lastSecondTickMs = millis();
         } else if (currentState == STATE_IDLE) {
@@ -2081,47 +2128,113 @@ void loop() {
       liveDistanceCm = (0.35f * liveDistanceCm) + (0.65f * 400.0f);
     }
 
-    // MULTI-SENSOR HUMAN FUSION:
+    // MULTI-SENSOR HUMAN FUSION & 5-SECOND STUDY SESSION DISTANCE LOCK:
     // Allow 1.5s initial ultrasonic settling from boot before allowing auto presence latch
-    bool inHumanRange = (liveDistanceCm >= 15.0f && liveDistanceCm <= p.maxPresenceCm);
-    if (now < 1500UL) {
-      lastStableIdleDistCm = liveDistanceCm;
-      idleDistWindowStartMs = now;
-      presenceConfirmCount = 0;
-      studentPresent = false;
-    } else if (!studentPresent) {
-      if (!inHumanRange) {
-        presenceConfirmCount = 0;
-        if (now - idleDistWindowStartMs >= 1000UL) {
-          lastStableIdleDistCm = liveDistanceCm;
-          idleDistWindowStartMs = now;
+    if (currentState == STATE_STUDY && !manualOverrideActive) {
+      if (studyCalibrating) {
+        // 5-second auto-detection window when Study Mode starts/resumes:
+        // sample user distance and suppress Red LED / buzzer alarms while settling.
+        if (rawCm >= 10.0f && rawCm <= 200.0f) {
+          studyCalibDistSum += rawCm;
+          studyCalibSampleCount++;
         }
-      } else {
-        bool distMovedIntoRange = (fabsf(liveDistanceCm - lastStableIdleDistCm) >= 5.0f);
-        if (pirFresh || distMovedIntoRange) {
-          if (presenceConfirmCount < 5) presenceConfirmCount++;
-          if (presenceConfirmCount >= 3) {
+        studentPresent = true;
+        sessionSawPresence = true;
+        lastPresenceSeenMs = now;
+        presenceConfirmCount = 0;
+
+        if (now - studyCalibStartMs >= STUDY_CALIB_DURATION_MS) {
+          studyCalibrating = false;
+          sessionCalibrated = true;
+          if (studyCalibSampleCount >= 3) {
+            calibratedBaselineCm = studyCalibDistSum / (float)studyCalibSampleCount;
+            sessionMaxPresenceCm = constrain(fmaxf((float)p.maxPresenceCm, calibratedBaselineCm + 30.0f), 40.0f, 230.0f);
+            sessionMinPostureCm = fminf((float)p.minPostureCm, fmaxf(10.0f, calibratedBaselineCm - 8.0f));
+            liveDistanceCm = calibratedBaselineCm;
             studentPresent = true;
             sessionSawPresence = true;
             lastPresenceSeenMs = now;
+            Serial.printf("[CALIB] Distance LOCKED permanently for session: baseline=%.1fcm (minPosture=%.1fcm, maxPresence=%.1fcm, samples=%u)\n",
+                          calibratedBaselineCm, sessionMinPostureCm, sessionMaxPresenceCm, studyCalibSampleCount);
+          } else {
+            calibratedBaselineCm = -1.0f;
+            sessionMinPostureCm = (float)p.minPostureCm;
+            sessionMaxPresenceCm = (float)p.maxPresenceCm;
+            studentPresent = false;
+            presenceConfirmCount = 0;
+            lastPresenceSeenMs = now;
+            Serial.printf("[CALIB] No user detected during 5s window -> LOCKED defaults (minPosture=%.1fcm, maxPresence=%.1fcm, samples=%u)\n",
+                          sessionMinPostureCm, sessionMaxPresenceCm, studyCalibSampleCount);
+          }
+        }
+      } else if (sessionCalibrated) {
+        // Distance thresholds are permanently locked for this Study session.
+        bool inSessionRange = (liveDistanceCm >= 10.0f && liveDistanceCm <= sessionMaxPresenceCm);
+        if (!studentPresent) {
+          if (inSessionRange) {
+            if (presenceConfirmCount < 5) presenceConfirmCount++;
+            if (presenceConfirmCount >= 3) {
+              studentPresent = true;
+              sessionSawPresence = true;
+              lastPresenceSeenMs = now;
+            }
+          } else {
+            presenceConfirmCount = 0;
           }
         } else {
+          if (inSessionRange) {
+            lastPresenceSeenMs = now;
+            sessionSawPresence = true;
+            presenceConfirmCount = 0;
+          } else if (now - lastPresenceSeenMs >= 2500UL) {
+            studentPresent = false;
+            presenceConfirmCount = 0;
+          }
+        }
+      } else {
+        beginStudySessionCalibration();
+      }
+    } else {
+      bool inHumanRange = (liveDistanceCm >= 15.0f && liveDistanceCm <= p.maxPresenceCm);
+      if (now < 1500UL) {
+        lastStableIdleDistCm = liveDistanceCm;
+        idleDistWindowStartMs = now;
+        presenceConfirmCount = 0;
+        studentPresent = false;
+      } else if (!studentPresent) {
+        if (!inHumanRange) {
           presenceConfirmCount = 0;
-          if (now - idleDistWindowStartMs >= 3000UL && fabsf(liveDistanceCm - lastStableIdleDistCm) < 3.0f) {
+          if (now - idleDistWindowStartMs >= 1000UL) {
             lastStableIdleDistCm = liveDistanceCm;
             idleDistWindowStartMs = now;
           }
+        } else {
+          bool distMovedIntoRange = (fabsf(liveDistanceCm - lastStableIdleDistCm) >= 5.0f);
+          if (pirFresh || distMovedIntoRange) {
+            if (presenceConfirmCount < 5) presenceConfirmCount++;
+            if (presenceConfirmCount >= 3) {
+              studentPresent = true;
+              sessionSawPresence = true;
+              lastPresenceSeenMs = now;
+            }
+          } else {
+            presenceConfirmCount = 0;
+            if (now - idleDistWindowStartMs >= 3000UL && fabsf(liveDistanceCm - lastStableIdleDistCm) < 3.0f) {
+              lastStableIdleDistCm = liveDistanceCm;
+              idleDistWindowStartMs = now;
+            }
+          }
         }
-      }
-    } else {
-      // Student already seated: keep present while in desk zone with recent real activity/entry
-      if (inHumanRange && (pirFresh || fabsf(liveDistanceCm - lastStableIdleDistCm) >= 4.0f)) {
-        lastPresenceSeenMs = now;
-        sessionSawPresence = true;
-      } else if (now - lastPresenceSeenMs >= 2500UL) {
-        studentPresent = false;
-        presenceConfirmCount = 0;
-        idleDistWindowStartMs = now;
+      } else {
+        // Student already seated outside locked Study session
+        if (inHumanRange && (pirFresh || fabsf(liveDistanceCm - lastStableIdleDistCm) >= 4.0f)) {
+          lastPresenceSeenMs = now;
+          sessionSawPresence = true;
+        } else if (now - lastPresenceSeenMs >= 2500UL) {
+          studentPresent = false;
+          presenceConfirmCount = 0;
+          idleDistWindowStartMs = now;
+        }
       }
     }
 
@@ -2132,9 +2245,9 @@ void loop() {
     // -------------------------------------------------------------
     // ALERT SYSTEM A: POSTURE WARNING (Active Study Monitoring)
     // -------------------------------------------------------------
-    if ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && studentPresent && absenceState == ABSENCE_NORMAL && p.postureAlertEnabled) {
+    if ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && !studyCalibrating && studentPresent && absenceState == ABSENCE_NORMAL && p.postureAlertEnabled) {
       if (postureState == POSTURE_NORMAL) {
-        if (liveDistanceCm < p.minPostureCm) {
+        if (liveDistanceCm < sessionMinPostureCm) {
           if (badPostureDebounceMs == 0) badPostureDebounceMs = now;
           if (now - badPostureDebounceMs >= 350) { // 350ms confirmation
             postureState = POSTURE_WARNING_ACTIVE;
@@ -2152,8 +2265,8 @@ void loop() {
           safeDistanceClearMs = 0;
         }
       } else if (postureState == POSTURE_WAITING_CLEARANCE) {
-        // RED OFF: Wait for safe distance clearance (> minPostureCm)
-        if (liveDistanceCm >= p.minPostureCm) {
+        // RED OFF: Wait for safe distance clearance (> sessionMinPostureCm)
+        if (liveDistanceCm >= sessionMinPostureCm) {
           if (safeDistanceClearMs == 0) safeDistanceClearMs = now;
           if (now - safeDistanceClearMs >= 500) { // 500ms stable safe posture
             postureState = POSTURE_NORMAL;
@@ -2172,7 +2285,7 @@ void loop() {
     // -------------------------------------------------------------
     // ALERT SYSTEM B: STUDENT ABSENCE & CONTINUOUS ALARM (Active Study Monitoring)
     // -------------------------------------------------------------
-    if ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && sessionSawPresence) {
+    if ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && !studyCalibrating && sessionSawPresence) {
       if (!studentPresent) {
         if (absenceState == ABSENCE_NORMAL) {
           absenceState = ABSENCE_STAGE_WARNING;
@@ -2216,6 +2329,9 @@ void loop() {
           setTimerForState(STATE_STUDY);
         } else {
           currentState = isBreakSession ? STATE_BREAK : STATE_STUDY;
+          if (currentState == STATE_STUDY) {
+            beginStudySessionCalibration();
+          }
         }
         lastSecondTickMs = now;
         triggerBuzzer(1, 60, 50);
