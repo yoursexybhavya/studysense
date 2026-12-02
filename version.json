@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "1.2.3",
+  "versionCode": 5,
+  "versionName": "1.2.4",
   "apkUrl": "https://studysense-eight.vercel.app/StudySense.apk",
   "githubReleasesApi": "https://api.github.com/repos/yoursexybhavya/studysense/releases/latest",
-  "releaseNotes": "StudySense v1.2.3: Offline CSS bundle (no SoftAP hang), Blue Standby <-> Green Sensor Monitoring button mode switching, PIR edge + 3-sample ultrasonic fusion, compact BLE config & LED telemetry, Android online auto-update."
+  "releaseNotes": "StudySense v1.2.4: Fixed Android Bluetooth LE scan & GATT handshake reliability (neverForLocation + retry + Low-Latency scan), eliminated HC-SR04 echo crosstalk spikes with an 80ms 5-sample median filter & timeout holdover, and displays locked 5s Study calibration status."
 }

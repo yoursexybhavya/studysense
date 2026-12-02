@@ -167,6 +167,12 @@ float calibratedBaselineCm = 45.0f;
 float sessionMinPostureCm = 30.0f;
 float sessionMaxPresenceCm = 85.0f;
 
+// Ultrasonic 5-sample sliding median filter + dropout holdover (80ms spacing eliminates HC-SR04 echo crosstalk)
+float distMedBuf[5] = {400.0f, 400.0f, 400.0f, 400.0f, 400.0f};
+uint8_t distMedIdx = 0;
+uint8_t distMedCount = 0;
+uint8_t consecutiveEchoTimeouts = 0;
+
 // Timing Trackers (Non-blocking millis)
 unsigned long lastSensorReadMs   = 0;
 unsigned long lastSecondTickMs   = 0;
@@ -284,8 +290,13 @@ void publishBleStatus(bool notifyClient) {
   doc["lb"] = ledB ? 1 : 0;
   doc["lr"] = ledR ? 1 : 0;
   doc["bz"] = buzzNow ? 1 : 0;
+  doc["cw"] = studyCalibrating ? 1 : 0;
+  doc["cl"] = sessionCalibrated ? 1 : 0;
+  if (sessionCalibrated && calibratedBaselineCm > 0.0f) {
+    doc["cb"] = (int)roundf(calibratedBaselineCm);
+  }
 
-  char buf[260];
+  char buf[320];
   size_t len = serializeJson(doc, buf, sizeof(buf));
   pStatusChar->setValue((uint8_t*)buf, len);
   if (notifyClient && bleClientConnected) {
@@ -332,7 +343,7 @@ class ServerCallbacks : public BLEServerCallbacks {
   void onDisconnect(BLEServer* pServer) override {
     bleClientConnected = false;
     bool httpInactive = (lastHttpActivityMs == 0 || (millis() - lastHttpActivityMs > HTTP_SESSION_TIMEOUT_MS));
-    if (WiFi.softAPgetStationNum() == 0 && httpInactive) {
+    if (!buttonSessionActive && WiFi.softAPgetStationNum() == 0 && httpInactive) {
       appConnected = false;
       clearSensorAlerts();
       setTimerForState(STATE_IDLE);
@@ -630,16 +641,24 @@ float readSingleUltrasonicCm() {
 }
 
 float readUltrasonicCm() {
-  float a = readSingleUltrasonicCm();
-  if (a >= 390.0f) return 400.0f;
-  delayMicroseconds(2000);
-  float b = readSingleUltrasonicCm();
-  delayMicroseconds(2000);
-  float c = readSingleUltrasonicCm();
-  // Return median of 3 samples to reject spurious acoustic spikes
-  if ((a <= b && b <= c) || (c <= b && b <= a)) return b;
-  if ((b <= a && a <= c) || (c <= a && a <= b)) return a;
-  return c;
+  // Take 1 ping per 80ms loop tick so leftover room echoes decay completely before next ping.
+  float sample = readSingleUltrasonicCm();
+  distMedBuf[distMedIdx] = sample;
+  distMedIdx = (distMedIdx + 1) % 5;
+  if (distMedCount < 5) distMedCount++;
+
+  float sorted[5];
+  for (uint8_t i = 0; i < distMedCount; i++) sorted[i] = distMedBuf[i];
+  for (uint8_t i = 1; i < distMedCount; i++) {
+    float key = sorted[i];
+    int8_t j = (int8_t)i - 1;
+    while (j >= 0 && sorted[j] > key) {
+      sorted[j + 1] = sorted[j];
+      j--;
+    }
+    sorted[j + 1] = key;
+  }
+  return sorted[distMedCount / 2];
 }
 
 // ======================= 8. BUTTON HANDLING JOURNEY =======================
@@ -1259,6 +1278,11 @@ String buildStatusJson() {
   doc["buzzerEnabled"] = activeP.buzzerEnabled;
   doc["ledEnabled"] = activeP.ledEnabled;
   doc["studiedMinsToday"] = activeP.studiedSecsToday / 60;
+  doc["calibCalibrating"] = studyCalibrating;
+  doc["calibLocked"] = sessionCalibrated;
+  doc["calibBaselineCm"] = (sessionCalibrated && calibratedBaselineCm > 0.0f) ? (roundf(calibratedBaselineCm * 10.0f) / 10.0f) : -1.0f;
+  doc["sessionMinPostureCm"] = roundf(sessionMinPostureCm * 10.0f) / 10.0f;
+  doc["sessionMaxPresenceCm"] = roundf(sessionMaxPresenceCm * 10.0f) / 10.0f;
 
   JsonArray arr = doc.createNestedArray("profiles");
   for (int i = 0; i < 3; i++) {
@@ -2122,10 +2146,18 @@ void loop() {
 
     float rawCm = readUltrasonicCm();
     if (rawCm < 390.0f) {
-      // 35% previous, 65% new for fast agile sensing
-      liveDistanceCm = (0.35f * liveDistanceCm) + (0.65f * rawCm);
+      consecutiveEchoTimeouts = 0;
+      if (liveDistanceCm >= 390.0f) {
+        liveDistanceCm = rawCm;
+      } else {
+        liveDistanceCm = (0.55f * liveDistanceCm) + (0.45f * rawCm);
+      }
     } else {
-      liveDistanceCm = (0.35f * liveDistanceCm) + (0.65f * 400.0f);
+      if (consecutiveEchoTimeouts < 250) consecutiveEchoTimeouts++;
+      // Hold previous valid distance across transient acoustic dropouts (~2.0s)
+      if (consecutiveEchoTimeouts >= 25) {
+        liveDistanceCm = (0.70f * liveDistanceCm) + (0.30f * 400.0f);
+      }
     }
 
     // MULTI-SENSOR HUMAN FUSION & 5-SECOND STUDY SESSION DISTANCE LOCK:
@@ -2133,8 +2165,8 @@ void loop() {
     if (currentState == STATE_STUDY && !manualOverrideActive) {
       if (studyCalibrating) {
         // 5-second auto-detection window when Study Mode starts/resumes:
-        // sample user distance and suppress Red LED / buzzer alarms while settling.
-        if (rawCm >= 10.0f && rawCm <= 200.0f) {
+        // sample valid user distance and suppress Red LED / buzzer alarms while settling.
+        if (rawCm >= 10.0f && rawCm <= 220.0f) {
           studyCalibDistSum += rawCm;
           studyCalibSampleCount++;
         }
@@ -2148,7 +2180,7 @@ void loop() {
           sessionCalibrated = true;
           if (studyCalibSampleCount >= 3) {
             calibratedBaselineCm = studyCalibDistSum / (float)studyCalibSampleCount;
-            sessionMaxPresenceCm = constrain(fmaxf((float)p.maxPresenceCm, calibratedBaselineCm + 30.0f), 40.0f, 230.0f);
+            sessionMaxPresenceCm = constrain(fmaxf((float)p.maxPresenceCm, calibratedBaselineCm + 40.0f), 50.0f, 240.0f);
             sessionMinPostureCm = fminf((float)p.minPostureCm, fmaxf(10.0f, calibratedBaselineCm - 8.0f));
             liveDistanceCm = calibratedBaselineCm;
             studentPresent = true;
@@ -2166,6 +2198,7 @@ void loop() {
             Serial.printf("[CALIB] No user detected during 5s window -> LOCKED defaults (minPosture=%.1fcm, maxPresence=%.1fcm, samples=%u)\n",
                           sessionMinPostureCm, sessionMaxPresenceCm, studyCalibSampleCount);
           }
+          bleNotifyPending = true;
         }
       } else if (sessionCalibrated) {
         // Distance thresholds are permanently locked for this Study session.
@@ -2186,7 +2219,7 @@ void loop() {
             lastPresenceSeenMs = now;
             sessionSawPresence = true;
             presenceConfirmCount = 0;
-          } else if (now - lastPresenceSeenMs >= 2500UL) {
+          } else if (now - lastPresenceSeenMs >= 3000UL) {
             studentPresent = false;
             presenceConfirmCount = 0;
           }

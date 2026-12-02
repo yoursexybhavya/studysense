@@ -14,14 +14,18 @@ import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.LocationManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -38,6 +42,7 @@ final class StudySenseBleClient {
 
     static final int REQ_BLE_PERMS = 1005;
     static final int REQ_ENABLE_BT = 1006;
+    private static final int MAX_CONNECT_ATTEMPTS = 3;
 
     interface Callback {
         void onState(String state, String detail);
@@ -52,13 +57,25 @@ final class StudySenseBleClient {
 
     private BluetoothLeScanner scanner;
     private BluetoothGatt bluetoothGatt;
+    private BluetoothDevice targetDevice;
+    private String targetDeviceName = "StudyMonitor";
     private BluetoothGattCharacteristic cmdChar;
+
     private volatile boolean connected = false;
     private boolean scanning = false;
     private boolean pendingConnect = false;
+    private boolean userDisconnected = false;
+    private boolean servicesStarted = false;
+    private boolean servicesReady = false;
     private boolean gattBusy = false;
+    private int connectAttempts = 0;
+
     private final Runnable bondedFallbackTask = this::tryBondedFallback;
     private final Runnable scanTimeoutTask = this::onScanTimeout;
+    private final Runnable mtuFallbackTask = this::triggerDiscoveryIfNeeded;
+    private final Runnable opTimeoutTask = this::finishOp;
+    private Runnable pendingConnectRunnable;
+    private Runnable retryConnectRunnable;
 
     StudySenseBleClient(Activity activity, Callback callback) {
         this.activity = activity;
@@ -71,8 +88,10 @@ final class StudySenseBleClient {
 
     void connect() {
         handler.post(() -> {
+            userDisconnected = false;
             if (!ensurePermissions()) {
                 pendingConnect = true;
+                callback.onState("scanning", "Requesting Android Bluetooth permissions...");
                 return;
             }
             BluetoothManager bm = (BluetoothManager) activity.getSystemService(Context.BLUETOOTH_SERVICE);
@@ -87,7 +106,18 @@ final class StudySenseBleClient {
                 activity.startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_ENABLE_BT);
                 return;
             }
+            if (Build.VERSION.SDK_INT < 31 && !isLocationEnabled()) {
+                callback.onState("error", "Turn ON Location (GPS) so Android can scan StudyMonitor BLE");
+                return;
+            }
             disconnectInternal(false);
+
+            BluetoothDevice alreadyConnected = findAlreadyConnectedGattDevice(bm);
+            if (alreadyConnected != null) {
+                connectAttempts = 0;
+                connectDevice(alreadyConnected, extractName(alreadyConnected, null), false);
+                return;
+            }
             startScan(adapter);
         });
     }
@@ -97,12 +127,20 @@ final class StudySenseBleClient {
         handler.post(() -> {
             if (!connected || bluetoothGatt == null || cmdChar == null) return;
             byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+            int props = cmdChar.getProperties();
+            int writeType = (props & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
+                    ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
             enqueueOp(() -> {
+                if (bluetoothGatt == null || cmdChar == null) {
+                    finishOp();
+                    return;
+                }
                 if (Build.VERSION.SDK_INT >= 33) {
-                    int rc = bluetoothGatt.writeCharacteristic(cmdChar, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                    int rc = bluetoothGatt.writeCharacteristic(cmdChar, bytes, writeType);
                     if (rc != 0) finishOp();
                 } else {
-                    cmdChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                    cmdChar.setWriteType(writeType);
                     cmdChar.setValue(bytes);
                     if (!bluetoothGatt.writeCharacteristic(cmdChar)) finishOp();
                 }
@@ -111,7 +149,10 @@ final class StudySenseBleClient {
     }
 
     void disconnect() {
-        handler.post(() -> disconnectInternal(true));
+        handler.post(() -> {
+            userDisconnected = true;
+            disconnectInternal(true);
+        });
     }
 
     void handlePermissionsResult(int requestCode) {
@@ -120,7 +161,7 @@ final class StudySenseBleClient {
             if (hasPermissions()) {
                 connect();
             } else {
-                callback.onState("error", "Bluetooth & Location permissions are required to scan StudyMonitor");
+                callback.onState("error", "Allow Nearby Devices / Bluetooth permission in Android Settings");
             }
         }
     }
@@ -136,9 +177,35 @@ final class StudySenseBleClient {
         }
     }
 
+    private boolean isLocationEnabled() {
+        try {
+            LocationManager lm = (LocationManager) activity.getSystemService(Context.LOCATION_SERVICE);
+            if (lm == null) return true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return lm.isLocationEnabled();
+            }
+            return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private BluetoothDevice findAlreadyConnectedGattDevice(BluetoothManager bm) {
+        if (bm == null) return null;
+        try {
+            for (BluetoothDevice dev : bm.getConnectedDevices(BluetoothProfile.GATT)) {
+                String n = dev.getName();
+                if (n != null && n.toLowerCase().startsWith("study")) {
+                    return dev;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
     private boolean hasPermissions() {
-        List<String> needed = requiredPermissions();
-        for (String p : needed) {
+        for (String p : requiredPermissions()) {
             if (activity.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
         }
         return true;
@@ -173,10 +240,19 @@ final class StudySenseBleClient {
         }
         scanning = true;
         callback.onState("scanning", "Scanning Bluetooth for StudyMonitor...");
-        scanner.startScan(scanCallback);
+        ScanSettings settings = new ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+                .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+                .build();
+        try {
+            scanner.startScan(null, settings, scanCallback);
+        } catch (Exception e) {
+            scanner.startScan(scanCallback);
+        }
 
-        handler.postDelayed(bondedFallbackTask, 3500);
-        handler.postDelayed(scanTimeoutTask, 12000);
+        handler.postDelayed(bondedFallbackTask, 5000);
+        handler.postDelayed(scanTimeoutTask, 14000);
     }
 
     private void tryBondedFallback() {
@@ -189,7 +265,8 @@ final class StudySenseBleClient {
                 String name = bonded.getName();
                 if (name != null && name.toLowerCase().startsWith("study")) {
                     stopScan();
-                    connectDevice(bonded);
+                    connectAttempts = 0;
+                    connectDevice(bonded, name, true);
                     return;
                 }
             }
@@ -199,7 +276,7 @@ final class StudySenseBleClient {
     private void onScanTimeout() {
         if (scanning) {
             stopScan();
-            callback.onState("error", "StudyMonitor BLE not found nearby");
+            callback.onState("error", "StudyMonitor BLE not found nearby. Keep ESP32 powered ON.");
         }
     }
 
@@ -213,46 +290,148 @@ final class StudySenseBleClient {
         } catch (Exception ignored) {}
     }
 
+    private String extractName(BluetoothDevice dev, ScanRecord record) {
+        String n = dev != null ? dev.getName() : null;
+        if (n != null && !n.trim().isEmpty()) return n.trim();
+        String recName = record != null ? record.getDeviceName() : null;
+        if (recName != null && !recName.trim().isEmpty()) return recName.trim();
+        return "StudyMonitor";
+    }
+
+    private void handleDiscoveredResult(ScanResult result) {
+        if (!scanning || result == null || result.getDevice() == null) return;
+        BluetoothDevice dev = result.getDevice();
+        ScanRecord rec = result.getScanRecord();
+        String devName = dev.getName();
+        String recName = rec != null ? rec.getDeviceName() : null;
+        boolean nameMatch = (devName != null && devName.toLowerCase().startsWith("study"))
+                || (recName != null && recName.toLowerCase().startsWith("study"));
+        boolean uuidMatch = rec != null
+                && rec.getServiceUuids() != null
+                && rec.getServiceUuids().contains(new ParcelUuid(SERVICE_UUID));
+        if (nameMatch || uuidMatch) {
+            stopScan();
+            connectAttempts = 0;
+            connectDevice(dev, extractName(dev, rec), false);
+        }
+    }
+
     private final ScanCallback scanCallback = new ScanCallback() {
         @Override
         public void onScanResult(int callbackType, ScanResult result) {
-            if (!scanning || result == null || result.getDevice() == null) return;
-            BluetoothDevice dev = result.getDevice();
-            String name = dev.getName();
-            boolean nameMatch = name != null && name.toLowerCase().startsWith("study");
-            boolean uuidMatch = result.getScanRecord() != null
-                    && result.getScanRecord().getServiceUuids() != null
-                    && result.getScanRecord().getServiceUuids().contains(new ParcelUuid(SERVICE_UUID));
-            if (nameMatch || uuidMatch) {
-                stopScan();
-                connectDevice(dev);
-            }
+            handler.post(() -> handleDiscoveredResult(result));
+        }
+
+        @Override
+        public void onBatchScanResults(List<ScanResult> results) {
+            handler.post(() -> {
+                if (results == null) return;
+                for (ScanResult r : results) {
+                    if (!scanning) break;
+                    handleDiscoveredResult(r);
+                }
+            });
         }
 
         @Override
         public void onScanFailed(int errorCode) {
-            stopScan();
-            callback.onState("error", "BLE scan failed (" + errorCode + ")");
+            handler.post(() -> {
+                stopScan();
+                callback.onState("error", "BLE scan failed (code " + errorCode + ")");
+            });
         }
     };
 
-    private void connectDevice(BluetoothDevice device) {
-        String name = device.getName() != null ? device.getName() : "StudyMonitor";
-        callback.onState("connecting", "Connecting GATT to " + name + "...");
-        bluetoothGatt = device.connectGatt(activity, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+    private void connectDevice(BluetoothDevice device, String displayName, boolean forceRefresh) {
+        if (device == null) return;
+        cancelPendingConnectRunnables();
+        closeGattOnly();
+
+        targetDevice = device;
+        targetDeviceName = (displayName != null && !displayName.isEmpty()) ? displayName : "StudyMonitor";
+        connectAttempts++;
+        servicesStarted = false;
+        servicesReady = false;
+
+        callback.onState("connecting", "Connecting GATT to " + targetDeviceName
+                + (connectAttempts > 1 ? " (attempt " + connectAttempts + "/" + MAX_CONNECT_ATTEMPTS + ")..." : "..."));
+
+        // Wait 180ms after stopping LE scan so Android BT stack avoids GATT 133 collision.
+        pendingConnectRunnable = () -> {
+            if (userDisconnected || targetDevice == null) return;
+            BluetoothGatt gatt = targetDevice.connectGatt(
+                    activity, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+            if (gatt == null) {
+                scheduleRetryOrFail("connectGatt returned null");
+                return;
+            }
+            bluetoothGatt = gatt;
+            if (forceRefresh) {
+                refreshGattCache(gatt);
+            }
+        };
+        handler.postDelayed(pendingConnectRunnable, 180);
     }
 
-    private void disconnectInternal(boolean emitEvent) {
-        stopScan();
+    private void scheduleRetryOrFail(String reason) {
+        closeGattOnly();
         connected = false;
         cmdChar = null;
         gattQueue.clear();
         gattBusy = false;
-        if (bluetoothGatt != null) {
-            try { bluetoothGatt.disconnect(); } catch (Exception ignored) {}
-            try { bluetoothGatt.close(); } catch (Exception ignored) {}
-            bluetoothGatt = null;
+
+        if (!userDisconnected && !servicesReady && connectAttempts < MAX_CONNECT_ATTEMPTS && targetDevice != null) {
+            BluetoothDevice retryDev = targetDevice;
+            String retryName = targetDeviceName;
+            callback.onState("connecting", "Retrying Bluetooth link (" + (connectAttempts + 1) + "/" + MAX_CONNECT_ATTEMPTS + ")...");
+            retryConnectRunnable = () -> connectDevice(retryDev, retryName, true);
+            handler.postDelayed(retryConnectRunnable, 350);
+        } else {
+            callback.onState("error", reason != null ? reason : "StudyMonitor BLE connection failed");
         }
+    }
+
+    private void refreshGattCache(BluetoothGatt gatt) {
+        if (gatt == null) return;
+        try {
+            Method refresh = gatt.getClass().getMethod("refresh");
+            refresh.invoke(gatt);
+        } catch (Exception ignored) {}
+    }
+
+    private void cancelPendingConnectRunnables() {
+        if (pendingConnectRunnable != null) {
+            handler.removeCallbacks(pendingConnectRunnable);
+            pendingConnectRunnable = null;
+        }
+        if (retryConnectRunnable != null) {
+            handler.removeCallbacks(retryConnectRunnable);
+            retryConnectRunnable = null;
+        }
+        handler.removeCallbacks(mtuFallbackTask);
+        handler.removeCallbacks(opTimeoutTask);
+    }
+
+    private void closeGattOnly() {
+        BluetoothGatt old = bluetoothGatt;
+        bluetoothGatt = null;
+        if (old != null) {
+            try { old.disconnect(); } catch (Exception ignored) {}
+            try { old.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void disconnectInternal(boolean emitEvent) {
+        stopScan();
+        cancelPendingConnectRunnables();
+        connected = false;
+        servicesStarted = false;
+        servicesReady = false;
+        cmdChar = null;
+        targetDevice = null;
+        gattQueue.clear();
+        gattBusy = false;
+        closeGattOnly();
         if (emitEvent) callback.onState("disconnected", "Disconnected");
     }
 
@@ -262,6 +441,7 @@ final class StudySenseBleClient {
     }
 
     private void runNextOp() {
+        handler.removeCallbacks(opTimeoutTask);
         if (gattQueue.isEmpty()) {
             gattBusy = false;
             return;
@@ -269,6 +449,7 @@ final class StudySenseBleClient {
         gattBusy = true;
         Runnable next = gattQueue.poll();
         if (next != null) {
+            handler.postDelayed(opTimeoutTask, 2500);
             try {
                 next.run();
             } catch (Exception e) {
@@ -278,12 +459,17 @@ final class StudySenseBleClient {
     }
 
     private void finishOp() {
+        handler.removeCallbacks(opTimeoutTask);
         handler.post(this::runNextOp);
     }
 
     private void enableNotify(BluetoothGatt gatt, BluetoothGattCharacteristic ch) {
         if (ch == null) return;
         enqueueOp(() -> {
+            if (gatt != bluetoothGatt) {
+                finishOp();
+                return;
+            }
             gatt.setCharacteristicNotification(ch, true);
             BluetoothGattDescriptor desc = ch.getDescriptor(CCCD_UUID);
             if (desc == null) {
@@ -303,7 +489,7 @@ final class StudySenseBleClient {
     private void readChar(BluetoothGatt gatt, BluetoothGattCharacteristic ch) {
         if (ch == null) return;
         enqueueOp(() -> {
-            if (!gatt.readCharacteristic(ch)) finishOp();
+            if (gatt != bluetoothGatt || !gatt.readCharacteristic(ch)) finishOp();
         });
     }
 
@@ -317,50 +503,76 @@ final class StudySenseBleClient {
         }
     }
 
+    private void triggerDiscoveryIfNeeded() {
+        BluetoothGatt gatt = bluetoothGatt;
+        if (gatt == null || servicesStarted) return;
+        servicesStarted = true;
+        if (!gatt.discoverServices()) {
+            scheduleRetryOrFail("Could not start GATT service discovery");
+        }
+    }
+
     private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
-            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                handler.post(() -> {
-                    if (!gatt.requestMtu(512)) {
-                        gatt.discoverServices();
+            handler.post(() -> {
+                if (gatt != bluetoothGatt) return;
+                if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    handler.postDelayed(() -> {
+                        if (gatt != bluetoothGatt) return;
+                        boolean mtuStarted = false;
+                        try {
+                            mtuStarted = gatt.requestMtu(512);
+                        } catch (Exception ignored) {}
+                        if (mtuStarted) {
+                            handler.postDelayed(mtuFallbackTask, 1200);
+                        } else {
+                            triggerDiscoveryIfNeeded();
+                        }
+                    }, 160);
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                    if (!servicesReady) {
+                        scheduleRetryOrFail("Bluetooth GATT handshake failed (status " + status + ")");
+                    } else {
+                        disconnectInternal(true);
                     }
-                });
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                handler.post(() -> disconnectInternal(true));
-            }
+                }
+            });
         }
 
         @Override
         public void onMtuChanged(BluetoothGatt gatt, int mtu, int status) {
-            handler.post(gatt::discoverServices);
+            handler.post(() -> {
+                if (gatt != bluetoothGatt) return;
+                handler.removeCallbacks(mtuFallbackTask);
+                triggerDiscoveryIfNeeded();
+            });
         }
 
         @Override
         public void onServicesDiscovered(BluetoothGatt gatt, int status) {
             handler.post(() -> {
+                if (gatt != bluetoothGatt) return;
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    disconnectInternal(false);
-                    callback.onState("error", "GATT service discovery failed");
+                    scheduleRetryOrFail("GATT service discovery failed (status " + status + ")");
                     return;
                 }
                 BluetoothGattService svc = gatt.getService(SERVICE_UUID);
                 if (svc == null) {
-                    disconnectInternal(false);
-                    callback.onState("error", "StudyMonitor BLE service missing");
+                    refreshGattCache(gatt);
+                    scheduleRetryOrFail("StudyMonitor BLE service missing");
                     return;
                 }
                 BluetoothGattCharacteristic statusCh = svc.getCharacteristic(STATUS_UUID);
                 BluetoothGattCharacteristic profilesCh = svc.getCharacteristic(PROFILES_UUID);
                 cmdChar = svc.getCharacteristic(CMD_UUID);
                 if (statusCh == null || cmdChar == null) {
-                    disconnectInternal(false);
-                    callback.onState("error", "StudyMonitor BLE characteristics incomplete");
+                    scheduleRetryOrFail("StudyMonitor BLE characteristics incomplete");
                     return;
                 }
+                servicesReady = true;
                 connected = true;
-                String devName = gatt.getDevice() != null && gatt.getDevice().getName() != null
-                        ? gatt.getDevice().getName() : "StudyMonitor";
+                String devName = extractName(gatt.getDevice(), null);
                 callback.onState("connected", devName);
 
                 enableNotify(gatt, profilesCh);
@@ -384,25 +596,29 @@ final class StudySenseBleClient {
         @Override
         @SuppressWarnings("deprecation")
         public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic c, int status) {
-            if (status == BluetoothGatt.GATT_SUCCESS) dispatchValue(c.getUuid(), c.getValue());
+            if (gatt == bluetoothGatt && status == BluetoothGatt.GATT_SUCCESS) {
+                dispatchValue(c.getUuid(), c.getValue());
+            }
             finishOp();
         }
 
         @Override
         public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic c, byte[] value, int status) {
-            if (status == BluetoothGatt.GATT_SUCCESS) dispatchValue(c.getUuid(), value);
+            if (gatt == bluetoothGatt && status == BluetoothGatt.GATT_SUCCESS) {
+                dispatchValue(c.getUuid(), value);
+            }
             finishOp();
         }
 
         @Override
         @SuppressWarnings("deprecation")
         public void onCharacteristicChanged(BluetoothGatt gatt, BluetoothGattCharacteristic c) {
-            dispatchValue(c.getUuid(), c.getValue());
+            if (gatt == bluetoothGatt) dispatchValue(c.getUuid(), c.getValue());
         }
 
         @Override
         public void onCharacteristicChanged(BluetoothGatt gatt, BluetoothGattCharacteristic c, byte[] value) {
-            dispatchValue(c.getUuid(), value);
+            if (gatt == bluetoothGatt) dispatchValue(c.getUuid(), value);
         }
     };
 }

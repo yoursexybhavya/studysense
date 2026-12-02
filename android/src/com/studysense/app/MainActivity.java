@@ -286,16 +286,16 @@ public class MainActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionCode;
         } catch (Exception e) {
-            return 4;
+            return 5;
         }
     }
 
     private String getInstalledVersionName() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.2.3";
+            return info.versionName != null ? info.versionName : "1.2.4";
         } catch (Exception e) {
-            return "1.2.3";
+            return "1.2.4";
         }
     }
 
