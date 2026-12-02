@@ -63,7 +63,7 @@ struct WebView: UIViewRepresentable {
         webView.scrollView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "StudySense-iOS/1.2.3 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+        webView.customUserAgent = "StudySense-iOS/1.2.5 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
 
         // Strictly locate and load local bundled index.html
         let localUrl: URL? = Bundle.main.url(forResource: "index", withExtension: "html")
