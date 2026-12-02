@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "1.2.4",
+  "versionCode": 6,
+  "versionName": "1.2.5",
   "apkUrl": "https://studysense-eight.vercel.app/StudySense.apk",
   "githubReleasesApi": "https://api.github.com/repos/yoursexybhavya/studysense/releases/latest",
-  "releaseNotes": "StudySense v1.2.4: Fixed Android Bluetooth LE scan & GATT handshake reliability (neverForLocation + retry + Low-Latency scan), eliminated HC-SR04 echo crosstalk spikes with an 80ms 5-sample median filter & timeout holdover, and displays locked 5s Study calibration status."
+  "releaseNotes": "StudySense v1.2.5: Fixed ESP32 absence alarm buzzer (fires immediately after 5s Red LED in both Auto & button Manual sessions, removed 3s silent blackout gap), tightened locked constant desk distance window (+20cm / -18cm return match) so away objects never cancel alarms, and shows Locked Constant distance status."
 }

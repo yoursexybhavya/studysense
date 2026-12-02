@@ -272,7 +272,7 @@ void publishBleStatus(bool notifyClient) {
   updateLEDs(ledG, ledB, ledR);
   bool buzzNow = (!isAutoMode && manualOverrideActive)
                  ? manualBuzzerOn
-                 : (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && profiles[activeProfileIdx].buzzerEnabled);
+                 : ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && absenceState == ABSENCE_CONTINUOUS_ALARM && profiles[activeProfileIdx].buzzerEnabled);
 
   StaticJsonDocument<(sizeof(void*) > 4 ? 512 : 256)> doc;
   doc["p"] = activeProfileIdx;
@@ -280,7 +280,7 @@ void publishBleStatus(bool notifyClient) {
   doc["t"] = remainingSeconds;
   doc["d"] = (int)roundf(liveDistanceCm);
   doc["pir"] = studentPresent ? 1 : 0;
-  doc["al"] = (isAutoMode && (postureState == POSTURE_WARNING_ACTIVE || absenceState == ABSENCE_CONTINUOUS_ALARM)) ? 1 : 0;
+  doc["al"] = ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && (postureState == POSTURE_WARNING_ACTIVE || absenceState == ABSENCE_CONTINUOUS_ALARM)) ? 1 : 0;
   doc["m"] = (currentState == STATE_BREAK || isBreakSession) ? "break" : "study";
   doc["r"] = (currentState == STATE_STUDY || currentState == STATE_BREAK) ? 1 : 0;
   doc["am"] = isAutoMode ? 1 : 0;
@@ -405,6 +405,7 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
         manualBuzzerOn = false;
       }
       userPausedInAuto = false;
+      buttonSessionActive = true;
       clearSensorAlerts();
       setTimerForState(STATE_STUDY);
       if (!isAutoMode) {
@@ -597,8 +598,11 @@ void updateBuzzerEngine() {
     return;
   }
 
-  // If continuous alarm is firing (Auto mode only), keep buzzer active
-  if (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && profiles[activeProfileIdx].buzzerEnabled) {
+  // If continuous absence alarm is firing during active monitoring, keep buzzer active
+  if ((isAutoMode || buttonSessionActive) && !manualOverrideActive &&
+      currentState == STATE_STUDY &&
+      absenceState == ABSENCE_CONTINUOUS_ALARM &&
+      profiles[activeProfileIdx].buzzerEnabled) {
     digitalWrite(PIN_BUZZER, HIGH);
     return;
   }
@@ -1239,7 +1243,7 @@ String buildStatusJson() {
   const char* ledCol = ledR ? "red" : (ledB ? "blue" : (ledG ? "green" : "off"));
   bool buzzNow = (!isAutoMode && manualOverrideActive)
                  ? manualBuzzerOn
-                 : (isAutoMode && absenceState == ABSENCE_CONTINUOUS_ALARM && activeP.buzzerEnabled);
+                 : ((isAutoMode || buttonSessionActive) && !manualOverrideActive && currentState == STATE_STUDY && absenceState == ABSENCE_CONTINUOUS_ALARM && activeP.buzzerEnabled);
 
   DynamicJsonDocument doc(sizeof(void*) > 4 ? 4096 : 2048);
   uint8_t profCount = countConfiguredProfiles();
@@ -1659,6 +1663,7 @@ void setupWebServer() {
         }
         lastSecondTickMs = millis();
       } else if (mode == "study") {
+        buttonSessionActive = true;
         if (currentState == STATE_PAUSED && !isBreakSession) {
           currentState = STATE_STUDY;
           beginStudySessionCalibration();
@@ -1700,6 +1705,7 @@ void setupWebServer() {
     } else if (action == "study") {
       clearSensorAlerts();
       userPausedInAuto = false;
+      buttonSessionActive = true;
       setTimerForState(STATE_STUDY);
       if (!isAutoMode) {
         lastPresenceSeenMs = millis();
@@ -2154,14 +2160,13 @@ void loop() {
       }
     } else {
       if (consecutiveEchoTimeouts < 250) consecutiveEchoTimeouts++;
-      // Hold previous valid distance across transient acoustic dropouts (~2.0s)
-      if (consecutiveEchoTimeouts >= 25) {
-        liveDistanceCm = (0.70f * liveDistanceCm) + (0.30f * 400.0f);
+      // Hold previous valid distance only across brief (~480ms) echo dropouts; decay out cleanly when user leaves.
+      if (consecutiveEchoTimeouts >= 6) {
+        liveDistanceCm = (0.55f * liveDistanceCm) + (0.45f * 400.0f);
       }
     }
 
     // MULTI-SENSOR HUMAN FUSION & 5-SECOND STUDY SESSION DISTANCE LOCK:
-    // Allow 1.5s initial ultrasonic settling from boot before allowing auto presence latch
     if (currentState == STATE_STUDY && !manualOverrideActive) {
       if (studyCalibrating) {
         // 5-second auto-detection window when Study Mode starts/resumes:
@@ -2180,7 +2185,8 @@ void loop() {
           sessionCalibrated = true;
           if (studyCalibSampleCount >= 3) {
             calibratedBaselineCm = studyCalibDistSum / (float)studyCalibSampleCount;
-            sessionMaxPresenceCm = constrain(fmaxf((float)p.maxPresenceCm, calibratedBaselineCm + 40.0f), 50.0f, 240.0f);
+            // Tight locked band around constant seated distance so chair back/wall behind user does not mask leaving.
+            sessionMaxPresenceCm = constrain(calibratedBaselineCm + 20.0f, 32.0f, 220.0f);
             sessionMinPostureCm = fminf((float)p.minPostureCm, fmaxf(10.0f, calibratedBaselineCm - 8.0f));
             liveDistanceCm = calibratedBaselineCm;
             studentPresent = true;
@@ -2201,25 +2207,28 @@ void loop() {
           bleNotifyPending = true;
         }
       } else if (sessionCalibrated) {
-        // Distance thresholds are permanently locked for this Study session.
-        bool inSessionRange = (liveDistanceCm >= 10.0f && liveDistanceCm <= sessionMaxPresenceCm);
+        // Constant distance thresholds locked for this entire Study session.
         if (!studentPresent) {
-          if (inSessionRange) {
-            if (presenceConfirmCount < 5) presenceConfirmCount++;
-            if (presenceConfirmCount >= 3) {
+          float returnMinCm = (calibratedBaselineCm >= 10.0f) ? fmaxf(10.0f, calibratedBaselineCm - 18.0f) : 10.0f;
+          bool backAtLockedDist = (liveDistanceCm >= returnMinCm && liveDistanceCm <= sessionMaxPresenceCm);
+          if (backAtLockedDist) {
+            if (presenceConfirmCount < 6) presenceConfirmCount++;
+            if (presenceConfirmCount >= 4) {
               studentPresent = true;
               sessionSawPresence = true;
               lastPresenceSeenMs = now;
+              presenceConfirmCount = 0;
             }
           } else {
             presenceConfirmCount = 0;
           }
         } else {
+          bool inSessionRange = (liveDistanceCm >= 10.0f && liveDistanceCm <= sessionMaxPresenceCm);
           if (inSessionRange) {
             lastPresenceSeenMs = now;
             sessionSawPresence = true;
             presenceConfirmCount = 0;
-          } else if (now - lastPresenceSeenMs >= 3000UL) {
+          } else if (now - lastPresenceSeenMs >= 2000UL) {
             studentPresent = false;
             presenceConfirmCount = 0;
           }
@@ -2323,28 +2332,25 @@ void loop() {
         if (absenceState == ABSENCE_NORMAL) {
           absenceState = ABSENCE_STAGE_WARNING;
           absenceStageStartMs = now;
+          Serial.println("[ALARM] Absence detected -> Red LED ON for 5s before buzzer!");
         } else if (absenceState == ABSENCE_STAGE_WARNING) {
-          // Stage 1: Red LED glows for 5 seconds (study timer paused)
-          if (now - absenceStageStartMs >= 5000) {
-            absenceState = ABSENCE_STAGE_GRACE;
-            absenceStageStartMs = now;
-          }
-        } else if (absenceState == ABSENCE_STAGE_GRACE) {
-          // Stage 2: 3 seconds grace gap
-          if (now - absenceStageStartMs >= 3000) {
+          // Stage 1: Red LED glows for 5 seconds; immediately fire buzzer after 5s with Red LED still ON.
+          if (now - absenceStageStartMs >= 5000UL) {
             absenceState = ABSENCE_CONTINUOUS_ALARM;
-            Serial.println("[ALARM] Continuous Absence Alarm Triggered!");
+            absenceStageStartMs = now;
+            Serial.println("[ALARM] Continuous Absence Alarm Triggered -> Red LED + Buzzer ON!");
           }
         }
-        // Stage 3: ABSENCE_CONTINUOUS_ALARM keeps buzzer and Red LED firing
+        // ABSENCE_CONTINUOUS_ALARM keeps Red LED and Buzzer active via updateLEDs() & updateBuzzerEngine()
       } else {
-        // Student returned to desk!
+        // Student returned to locked constant distance!
         if (absenceState != ABSENCE_NORMAL) {
           absenceState = ABSENCE_NORMAL;
+          buzzer.beepsRemaining = 0;
           if (!(!isAutoMode && manualOverrideActive && manualBuzzerOn)) {
             digitalWrite(PIN_BUZZER, LOW);
           }
-          Serial.println("[ALARM] Student Returned -> Alarm Automatically Cleared");
+          Serial.println("[ALARM] Student Returned -> Red & Buzzer Automatically Cleared");
         }
       }
     } else {
@@ -2424,11 +2430,13 @@ void loop() {
     lastHeartbeatLogMs = now;
     onboardLedState = !onboardLedState;
     digitalWrite(PIN_ONBOARD_LED, onboardLedState ? HIGH : LOW);
-    Serial.printf("[HEARTBEAT] State:%-8s | Dist:%5.1fcm | PIR:%d | Present:%d | Btn:%d | LEDs(G:%d B:%d R:%d)\n",
+    Serial.printf("[HEARTBEAT] State:%-8s | Dist:%5.1fcm | PIR:%d | Present:%d | Buzz:%d | Lock:%s | Btn:%d | LEDs(G:%d B:%d R:%d)\n",
                   getStateString(currentState),
                   liveDistanceCm,
                   livePirMotion ? 1 : 0,
                   studentPresent ? 1 : 0,
+                  digitalRead(PIN_BUZZER),
+                  studyCalibrating ? "5S" : (sessionCalibrated ? "ON" : "OFF"),
                   digitalRead(PIN_BUTTON),
                   digitalRead(PIN_LED_GREEN),
                   digitalRead(PIN_LED_BLUE),

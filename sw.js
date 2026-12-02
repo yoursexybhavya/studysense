@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studysense-pwa-v14';
+const CACHE_NAME = 'studysense-pwa-v15';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
