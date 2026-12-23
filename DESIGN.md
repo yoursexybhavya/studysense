@@ -33,7 +33,7 @@ colors:
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
-    fontSize: "3.25rem"
+    fontSize: "2.75rem"
     fontWeight: 600
     lineHeight: 1
     letterSpacing: "-0.025em"
@@ -63,6 +63,7 @@ typography:
     letterSpacing: "normal"
 rounded:
   xs: "3px"
+  xxs: "4px"
   sm: "6px"
   ruler: "8px"
   md: "10px"

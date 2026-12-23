@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.3.0",
+  "versionCode": 8,
+  "versionName": "1.3.1",
   "apkUrl": "https://studysense-eight.vercel.app/StudySense.apk",
   "githubReleasesApi": "https://api.github.com/repos/yoursexybhavya/studysense/releases/latest",
-  "releaseNotes": "StudySense v1.3.0: Complete Matte Hardware Monograph UI/UX redesign across iOS, Android, and Web — anchored dark anodized charcoal surfaces (#0e0f10/#121315/#17181a), burnt terracotta focus dial (#e8642c), discrete hardware LED telemetry, linear Desk Calibration Distance Ruler with locked constant zone indicator, and WCAG AA contrast & legibility upgrades."
+  "releaseNotes": "StudySense v1.3.1: Eliminated all UI banner/bottom-nav overlaps across mobile screens, fitted the entire primary Dashboard comfortably above the bottom dock on iPhone 16, moved toast notifications out of card content, aligned Desk Calibration Ruler 10-100cm scale & badge, and tightened ESP32 ultrasonic straight-beam filtering (rejecting sideways grazing echoes and +10cm session lock)."
 }

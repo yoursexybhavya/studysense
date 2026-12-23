@@ -95,9 +95,9 @@ struct UserProfile {
 };
 
 UserProfile profiles[3] = {
-  {false, "Student", 25, 5, 30, 85, true, true, true, 0},
-  {false, "Profile 2", 25, 5, 30, 85, true, true, true, 0},
-  {false, "Profile 3", 25, 5, 30, 85, true, true, true, 0}
+  {false, "Student", 25, 5, 30, 65, true, true, true, 0},
+  {false, "Profile 2", 25, 5, 30, 65, true, true, true, 0},
+  {false, "Profile 3", 25, 5, 30, 65, true, true, true, 0}
 };
 
 uint8_t activeProfileIdx = 0; // 0, 1, or 2
@@ -165,7 +165,7 @@ float studyCalibDistSum = 0.0f;
 uint16_t studyCalibSampleCount = 0;
 float calibratedBaselineCm = 45.0f;
 float sessionMinPostureCm = 30.0f;
-float sessionMaxPresenceCm = 85.0f;
+float sessionMaxPresenceCm = 65.0f;
 
 // Ultrasonic 5-sample sliding median filter + dropout holdover (80ms spacing eliminates HC-SR04 echo crosstalk)
 float distMedBuf[5] = {400.0f, 400.0f, 400.0f, 400.0f, 400.0f};
@@ -637,10 +637,10 @@ float readSingleUltrasonicCm() {
   delayMicroseconds(10);
   digitalWrite(PIN_TRIG, LOW);
 
-  long duration = pulseIn(PIN_ECHO, HIGH, 25000); // 25ms timeout (~4.2m)
+  long duration = pulseIn(PIN_ECHO, HIGH, 12000); // 12ms timeout (~2m max) for snappy straight-cone gating
   if (duration == 0) return 400.0f; // Nothing in range / timeout
   float cm = (float)duration * 0.0343f / 2.0f;
-  if (cm < 2.0f || cm > 400.0f) return 400.0f;
+  if (cm < 2.0f || cm > 105.0f) return 400.0f; // Ignore far room walls & distant background objects
   return cm;
 }
 
@@ -651,18 +651,30 @@ float readUltrasonicCm() {
   distMedIdx = (distMedIdx + 1) % 5;
   if (distMedCount < 5) distMedCount++;
 
-  float sorted[5];
-  for (uint8_t i = 0; i < distMedCount; i++) sorted[i] = distMedBuf[i];
-  for (uint8_t i = 1; i < distMedCount; i++) {
-    float key = sorted[i];
+  // Require >= 4 valid straight-cone echoes out of 5 pings so weak grazing sideways echoes drop cleanly
+  float validSorted[5];
+  uint8_t validCount = 0;
+  for (uint8_t i = 0; i < distMedCount; i++) {
+    if (distMedBuf[i] <= 105.0f) {
+      validSorted[validCount++] = distMedBuf[i];
+    }
+  }
+  if (distMedCount >= 5 && validCount < 4) {
+    return 400.0f;
+  }
+  if (validCount == 0) {
+    return 400.0f;
+  }
+  for (uint8_t i = 1; i < validCount; i++) {
+    float key = validSorted[i];
     int8_t j = (int8_t)i - 1;
-    while (j >= 0 && sorted[j] > key) {
-      sorted[j + 1] = sorted[j];
+    while (j >= 0 && validSorted[j] > key) {
+      validSorted[j + 1] = validSorted[j];
       j--;
     }
-    sorted[j + 1] = key;
+    validSorted[j + 1] = key;
   }
-  return sorted[distMedCount / 2];
+  return validSorted[validCount / 2];
 }
 
 // ======================= 8. BUTTON HANDLING JOURNEY =======================
@@ -1042,6 +1054,10 @@ void loadAllProfilesFromPrefs() {
   } else {
     isAutoMode = prefs.getBool("autoMode", true);
   }
+  bool applyStraightMigration = !prefs.getBool("straightV1", false);
+  if (applyStraightMigration) {
+    prefs.putBool("straightV1", true);
+  }
 
   for (uint8_t i = 0; i < 3; i++) {
     String prefix = "p" + String(i) + "_";
@@ -1062,7 +1078,12 @@ void loadAllProfilesFromPrefs() {
     profiles[i].studyMins = constrain(prefs.getUShort((prefix + "studyM").c_str(), 25), 1, 180);
     profiles[i].breakMins = constrain(prefs.getUShort((prefix + "breakM").c_str(), 5), 1, 60);
     profiles[i].minPostureCm = constrain(prefs.getUShort((prefix + "minCm").c_str(), 30), 10, 80);
-    profiles[i].maxPresenceCm = constrain(prefs.getUShort((prefix + "maxCm").c_str(), 85), 30, 200);
+    uint16_t loadedMaxCm = constrain(prefs.getUShort((prefix + "maxCm").c_str(), 65), 25, 100);
+    if (applyStraightMigration && loadedMaxCm > 65) {
+      loadedMaxCm = 65;
+      prefs.putUShort((prefix + "maxCm").c_str(), 65);
+    }
+    profiles[i].maxPresenceCm = loadedMaxCm;
     profiles[i].postureAlertEnabled = prefs.getBool((prefix + "posEn").c_str(), true);
     profiles[i].buzzerEnabled = prefs.getBool((prefix + "buzzer").c_str(), true);
     profiles[i].ledEnabled = prefs.getBool((prefix + "ledEn").c_str(), true);
@@ -1188,7 +1209,7 @@ int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
 bool deleteProfileSlot(uint8_t idx) {
   if (idx >= 3) return false;
   String defName = (idx == 0) ? "Student" : ("Profile " + String(idx + 1));
-  profiles[idx] = {false, defName, 25, 5, 30, 85, true, true, true, 0};
+  profiles[idx] = {false, defName, 25, 5, 30, 65, true, true, true, 0};
   saveProfileToPrefs(idx);
   if (activeProfileIdx == idx) {
     activeProfileIdx = 0;
@@ -2151,18 +2172,19 @@ void loop() {
     bool pirFresh = livePirMotion && pirSawEdge && ((now - lastPirLowMs) < 15000UL);
 
     float rawCm = readUltrasonicCm();
-    if (rawCm < 390.0f) {
+    if (rawCm < 120.0f) {
       consecutiveEchoTimeouts = 0;
-      if (liveDistanceCm >= 390.0f) {
+      if (liveDistanceCm >= 120.0f) {
         liveDistanceCm = rawCm;
       } else {
         liveDistanceCm = (0.55f * liveDistanceCm) + (0.45f * rawCm);
       }
     } else {
       if (consecutiveEchoTimeouts < 250) consecutiveEchoTimeouts++;
-      // Hold previous valid distance only across brief (~480ms) echo dropouts; decay out cleanly when user leaves.
-      if (consecutiveEchoTimeouts >= 6) {
-        liveDistanceCm = (0.55f * liveDistanceCm) + (0.45f * 400.0f);
+      // Drop out promptly after 3 rejected/missing ticks (~240ms) so leaving/sliding sideways does not linger at ~50cm.
+      if (consecutiveEchoTimeouts >= 3) {
+        liveDistanceCm = (0.40f * liveDistanceCm) + (0.60f * 400.0f);
+        if (liveDistanceCm > 150.0f) liveDistanceCm = 400.0f;
       }
     }
 
@@ -2170,8 +2192,8 @@ void loop() {
     if (currentState == STATE_STUDY && !manualOverrideActive) {
       if (studyCalibrating) {
         // 5-second auto-detection window when Study Mode starts/resumes:
-        // sample valid user distance and suppress Red LED / buzzer alarms while settling.
-        if (rawCm >= 10.0f && rawCm <= 220.0f) {
+        // sample straight-ahead desk distance (10..75cm) and suppress alarms while settling.
+        if (rawCm >= 10.0f && rawCm <= 75.0f) {
           studyCalibDistSum += rawCm;
           studyCalibSampleCount++;
         }
@@ -2185,8 +2207,8 @@ void loop() {
           sessionCalibrated = true;
           if (studyCalibSampleCount >= 3) {
             calibratedBaselineCm = studyCalibDistSum / (float)studyCalibSampleCount;
-            // Tight locked band around constant seated distance so chair back/wall behind user does not mask leaving.
-            sessionMaxPresenceCm = constrain(calibratedBaselineCm + 20.0f, 32.0f, 220.0f);
+            // Tight straight-ahead band (+10cm max) so sliding chair back/sideways is caught right away.
+            sessionMaxPresenceCm = constrain(calibratedBaselineCm + 10.0f, 28.0f, 80.0f);
             sessionMinPostureCm = fminf((float)p.minPostureCm, fmaxf(10.0f, calibratedBaselineCm - 8.0f));
             liveDistanceCm = calibratedBaselineCm;
             studentPresent = true;
@@ -2201,7 +2223,7 @@ void loop() {
             studentPresent = false;
             presenceConfirmCount = 0;
             lastPresenceSeenMs = now;
-            Serial.printf("[CALIB] No user detected during 5s window -> LOCKED defaults (minPosture=%.1fcm, maxPresence=%.1fcm, samples=%u)\n",
+            Serial.printf("[CALIB] No straight user detected during 5s window -> LOCKED defaults (minPosture=%.1fcm, maxPresence=%.1fcm, samples=%u)\n",
                           sessionMinPostureCm, sessionMaxPresenceCm, studyCalibSampleCount);
           }
           bleNotifyPending = true;
@@ -2209,7 +2231,7 @@ void loop() {
       } else if (sessionCalibrated) {
         // Constant distance thresholds locked for this entire Study session.
         if (!studentPresent) {
-          float returnMinCm = (calibratedBaselineCm >= 10.0f) ? fmaxf(10.0f, calibratedBaselineCm - 18.0f) : 10.0f;
+          float returnMinCm = (calibratedBaselineCm >= 10.0f) ? fmaxf(10.0f, calibratedBaselineCm - 12.0f) : 10.0f;
           bool backAtLockedDist = (liveDistanceCm >= returnMinCm && liveDistanceCm <= sessionMaxPresenceCm);
           if (backAtLockedDist) {
             if (presenceConfirmCount < 6) presenceConfirmCount++;
@@ -2228,7 +2250,7 @@ void loop() {
             lastPresenceSeenMs = now;
             sessionSawPresence = true;
             presenceConfirmCount = 0;
-          } else if (now - lastPresenceSeenMs >= 2000UL) {
+          } else if (now - lastPresenceSeenMs >= 1200UL) {
             studentPresent = false;
             presenceConfirmCount = 0;
           }
@@ -2252,7 +2274,9 @@ void loop() {
           }
         } else {
           bool distMovedIntoRange = (fabsf(liveDistanceCm - lastStableIdleDistCm) >= 5.0f);
-          if (pirFresh || distMovedIntoRange) {
+          // Only let PIR confirm when straight ultrasonic actually saw a real entry change (prevents sideways PIR on static desk objects)
+          bool straightEntry = distMovedIntoRange || (pirFresh && lastStableIdleDistCm > p.maxPresenceCm);
+          if (straightEntry) {
             if (presenceConfirmCount < 5) presenceConfirmCount++;
             if (presenceConfirmCount >= 3) {
               studentPresent = true;
@@ -2261,17 +2285,21 @@ void loop() {
             }
           } else {
             presenceConfirmCount = 0;
-            if (now - idleDistWindowStartMs >= 3000UL && fabsf(liveDistanceCm - lastStableIdleDistCm) < 3.0f) {
+            if (now - idleDistWindowStartMs >= 2000UL && fabsf(liveDistanceCm - lastStableIdleDistCm) < 3.0f) {
               lastStableIdleDistCm = liveDistanceCm;
               idleDistWindowStartMs = now;
             }
           }
         }
       } else {
-        // Student already seated outside locked Study session
-        if (inHumanRange && (pirFresh || fabsf(liveDistanceCm - lastStableIdleDistCm) >= 4.0f)) {
+        // Student already seated outside locked Study session: drop cleanly if out of straight range
+        if (inHumanRange && (fabsf(liveDistanceCm - lastStableIdleDistCm) >= 3.0f || pirFresh)) {
           lastPresenceSeenMs = now;
           sessionSawPresence = true;
+        } else if (!inHumanRange && (now - lastPresenceSeenMs >= 1200UL)) {
+          studentPresent = false;
+          presenceConfirmCount = 0;
+          idleDistWindowStartMs = now;
         } else if (now - lastPresenceSeenMs >= 2500UL) {
           studentPresent = false;
           presenceConfirmCount = 0;
