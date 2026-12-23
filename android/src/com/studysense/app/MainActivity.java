@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0b0f19"));
+        webView.setBackgroundColor(Color.parseColor("#0e0f10"));
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -286,16 +286,16 @@ public class MainActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionCode;
         } catch (Exception e) {
-            return 6;
+            return 7;
         }
     }
 
     private String getInstalledVersionName() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.2.5";
+            return info.versionName != null ? info.versionName : "1.3.0";
         } catch (Exception e) {
-            return "1.2.5";
+            return "1.3.0";
         }
     }
 

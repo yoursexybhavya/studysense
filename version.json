@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "1.2.5",
+  "versionCode": 7,
+  "versionName": "1.3.0",
   "apkUrl": "https://studysense-eight.vercel.app/StudySense.apk",
   "githubReleasesApi": "https://api.github.com/repos/yoursexybhavya/studysense/releases/latest",
-  "releaseNotes": "StudySense v1.2.5: Fixed ESP32 absence alarm buzzer (fires immediately after 5s Red LED in both Auto & button Manual sessions, removed 3s silent blackout gap), tightened locked constant desk distance window (+20cm / -18cm return match) so away objects never cancel alarms, and shows Locked Constant distance status."
+  "releaseNotes": "StudySense v1.3.0: Complete Matte Hardware Monograph UI/UX redesign across iOS, Android, and Web — anchored dark anodized charcoal surfaces (#0e0f10/#121315/#17181a), burnt terracotta focus dial (#e8642c), discrete hardware LED telemetry, linear Desk Calibration Distance Ruler with locked constant zone indicator, and WCAG AA contrast & legibility upgrades."
 }

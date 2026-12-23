@@ -58,12 +58,12 @@ struct WebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.uiDelegate = context.coordinator
         context.coordinator.bleBridge.webView = webView
-        webView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
+        webView.backgroundColor = UIColor(red: 14 / 255, green: 15 / 255, blue: 16 / 255, alpha: 1)
         webView.isOpaque = false
-        webView.scrollView.backgroundColor = UIColor(red: 11 / 255, green: 15 / 255, blue: 25 / 255, alpha: 1)
+        webView.scrollView.backgroundColor = UIColor(red: 14 / 255, green: 15 / 255, blue: 16 / 255, alpha: 1)
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "StudySense-iOS/1.2.5 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+        webView.customUserAgent = "StudySense-iOS/1.3.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
 
         // Strictly locate and load local bundled index.html
         let localUrl: URL? = Bundle.main.url(forResource: "index", withExtension: "html")
