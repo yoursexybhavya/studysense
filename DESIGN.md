@@ -7,17 +7,29 @@ colors:
   bg-card: "#17181a"
   bg-raised: "#1f2124"
   bg-hover: "#27292d"
+  surface-border: "#2c2f34"
+  surface-track: "#2d3035"
+  surface-dot-off: "#35383e"
+  surface-pin-off: "#46494f"
+  surface-ring-outline: "#52545b"
+  surface-sensor-cap: "#e5e2da"
   text-primary: "#f3f1ec"
   text-secondary: "#b6b1a7"
   text-muted: "#938e85"
   accent: "#e8642c"
   accent-button: "#c24414"
+  accent-button-hover: "#b03c10"
   accent-label: "#f28b5e"
   led-green: "#30b37b"
+  led-green-text: "#75dfb0"
   led-blue: "#4f8cf6"
+  led-blue-text: "#9cc0ff"
   led-red: "#e5484d"
   danger-button: "#b92b30"
   led-amber: "#d9822b"
+  led-amber-text: "#f3cf9c"
+  border-white-subtle: "rgba(255, 255, 255, 0.25)"
+  shadow-dark: "rgba(0, 0, 0, 0.45)"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
@@ -43,11 +55,22 @@ typography:
     fontWeight: 500
     lineHeight: 1.25
     letterSpacing: "normal"
+  mono:
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+    fontSize: "0.75rem"
+    fontWeight: 500
+    lineHeight: 1.35
+    letterSpacing: "normal"
 rounded:
+  xs: "3px"
   sm: "6px"
+  ruler: "8px"
   md: "10px"
   lg: "12px"
   card: "14px"
+  modal: "16px"
+  panel: "24px"
+  bezel: "32px"
   pill: "9999px"
 spacing:
   xs: "6px"
