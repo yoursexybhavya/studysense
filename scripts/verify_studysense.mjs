@@ -413,7 +413,52 @@ async function runNodeVmAndApiAssertions() {
   await mockWindow.syncToCloud(true);
   assert.ok(wifiUnbindCalls > prevUnbind, 'syncToCloud should unbind SoftAP Wi-Fi for internet access');
 
-  // 13. api/sync.js espSlot sanitization & round-trip test
+  // 13. Dashboard quick Focus/Break duration steppers, non-autostart Break switch, and Bluetooth-off disconnect guard
+  // (Active profile from step 12 is Bhavya: studyMins=30, breakMins=5)
+  mockWindow._bleWrites = [];
+  await mockWindow.setTimerMode('study', false);
+  mockWindow.adjustQuickDuration('study', 5);
+  assert.equal(elements.get('quickFocusVal').innerText, '35m');
+  assert.equal(elements.get('timerDisplay').innerText, '35:00');
+  assert.equal(Number(elements.get('inputStudyDur').value), 35);
+  await mockWindow.flushPendingDurationSync();
+  assert.ok(mockWindow._bleWrites.some((w) => w.startsWith('CFG:') && w.includes('"s":35')), 'Quick focus duration change must sync s:35 over BLE');
+
+  mockWindow._bleWrites = [];
+  await mockWindow.setTimerMode('break', true);
+  assert.equal(elements.get('timerBtnText').innerText, 'Start Break', 'Switching to Break mode must stay standby/paused');
+  assert.equal(elements.get('timerStatusLabel').innerText, 'REST & RECHARGE');
+  assert.equal(elements.get('timerDisplay').innerText, '05:00');
+  assert.ok(mockWindow._bleWrites.includes('MODE_BREAK'), 'Switching to Break mode sends MODE_BREAK');
+
+  mockWindow._bleWrites = [];
+  mockWindow.adjustQuickDuration('break', 5);
+  assert.equal(elements.get('quickBreakVal').innerText, '10m');
+  assert.equal(elements.get('timerDisplay').innerText, '10:00');
+  assert.equal(Number(elements.get('inputBreakDur').value), 10);
+  await mockWindow.flushPendingDurationSync();
+  assert.ok(mockWindow._bleWrites.some((w) => w.startsWith('CFG:') && w.includes('"b":10')), 'Quick break duration change must sync b:10 over BLE');
+
+  mockWindow.startTimer();
+  assert.equal(elements.get('timerBtnText').innerText, 'Pause Break');
+  mockWindow._bleConnectedFlag = false;
+  mockWindow._onNativeBleState('disconnected', 'Bluetooth turned off');
+  assert.equal(elements.get('deviceConnectModal').classList.contains('hidden'), false, 'Bluetooth off must re-open connection gate');
+  assert.equal(elements.get('activeName').innerText, 'Device Not Connected');
+  assert.equal(elements.get('timerDisplay').innerText, '--:--');
+  assert.equal(elements.get('quickFocusVal').innerText, '--m');
+  assert.equal(elements.get('quickBreakVal').innerText, '--m');
+  assert.equal(elements.get('connectGateHeading').innerText, 'No device connected');
+  assert.ok(elements.get('connectGateBadgeText').innerText.includes('Bluetooth turned off'), 'Gate badge must report Bluetooth turned off');
+
+  // Reconnect & confirm stale BLE flag check on toggleTimer immediately disconnects if radio dropped
+  mockWindow._bleConnectedFlag = true;
+  mockWindow._onNativeBleState('connected', 'StudyMonitor');
+  mockWindow._bleConnectedFlag = false;
+  mockWindow.toggleTimer();
+  assert.equal(elements.get('deviceConnectModal').classList.contains('hidden'), false, 'toggleTimer must block & lock if BLE hardware link dropped');
+
+  // 14. api/sync.js espSlot sanitization & round-trip test
   const syncMod = await import(pathToFileURL(path.join(REPO_ROOT, 'api', 'sync.js')).href);
   const handler = syncMod.default;
   async function invokeSync(method, userId, bodyObj = null) {
@@ -458,7 +503,7 @@ async function runNodeVmAndApiAssertions() {
   assert.equal(delRes.statusCode, 200);
   assert.equal(delRes.json.deleted, true);
 
-  console.log('ALL 13 NODE VM & API/SYNC ASSERTIONS PASSED!');
+  console.log('ALL 14 NODE VM & API/SYNC ASSERTIONS PASSED!');
 }
 
 function findChromeBinary() {
@@ -684,6 +729,35 @@ async function runChromeCdpSuite(targetUrl) {
     assert.equal(afterFtux.activeName, 'BrowserProbe');
     assert.equal(afterFtux.timerDisplay, '25:00');
 
+    await evalJs(`(() => {
+      document.getElementById('quickFocusIncBtn').click();
+      document.getElementById('quickBreakIncBtn').click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 100));
+    const afterQuickDur = await evalJs(`(() => ({
+      quickFocusVal: document.getElementById('quickFocusVal').innerText,
+      quickBreakVal: document.getElementById('quickBreakVal').innerText,
+      timerDisplay: document.getElementById('timerDisplay').innerText,
+      inputStudyDur: document.getElementById('inputStudyDur').value,
+      inputBreakDur: document.getElementById('inputBreakDur').value
+    }))()`);
+    assert.equal(afterQuickDur.quickFocusVal, '30m');
+    assert.equal(afterQuickDur.quickBreakVal, '6m');
+    assert.equal(afterQuickDur.timerDisplay, '30:00');
+    assert.equal(afterQuickDur.inputStudyDur, '30');
+    assert.equal(afterQuickDur.inputBreakDur, '6');
+
+    await evalJs(`document.getElementById('modeBreakBtn').click()`);
+    await new Promise((r) => setTimeout(r, 100));
+    const afterBreakSwitch = await evalJs(`(() => ({
+      timerDisplay: document.getElementById('timerDisplay').innerText,
+      timerStatusLabel: document.getElementById('timerStatusLabel').innerText,
+      timerBtnText: document.getElementById('timerBtnText').innerText
+    }))()`);
+    assert.equal(afterBreakSwitch.timerDisplay, '06:00');
+    assert.equal(afterBreakSwitch.timerStatusLabel, 'REST & RECHARGE');
+    assert.equal(afterBreakSwitch.timerBtnText, 'Start Break');
+
     // Mobile 390x844 test (fresh localStorage)
     await evalJs(`localStorage.clear()`);
     await cdp('Emulation.setDeviceMetricsOverride', {
@@ -706,6 +780,37 @@ async function runChromeCdpSuite(targetUrl) {
     assert.ok(mobileState.scrollWidth <= mobileState.innerWidth, 'Mobile must have zero horizontal overflow');
     assert.equal(mobileState.pcSimDisplay, 'none');
     assert.equal(mobileState.previewWrapDisplay, 'none');
+
+    // Also verify mobile connected Dashboard layout fits cleanly above bottomNavBar
+    await evalJs(`(() => {
+      window._onNativeBleState('connected', 'StudyMonitor');
+      window._onNativeBleProfiles(JSON.stringify({
+        active: 0, count: 1, c: 1,
+        items: [{ i: 0, n: 'Krishna', s: 25, b: 5, cm: 30, pa: 1, bz: 1, ld: 1, st: 15 }]
+      }));
+    })()`);
+    await new Promise((r) => setTimeout(r, 150));
+    const mobileDash = await evalJs(`(() => {
+      const nav = document.getElementById('bottomNavBar').getBoundingClientRect();
+      const home = document.getElementById('tab-home').getBoundingClientRect();
+      const main = document.getElementById('mainScrollContainer');
+      const quickRow = document.getElementById('quickFocusWell').getBoundingClientRect();
+      const quickBreak = document.getElementById('quickBreakWell').getBoundingClientRect();
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        navTop: nav.top,
+        homeBottom: home.bottom,
+        mainScrollHeight: main.scrollHeight,
+        mainClientHeight: main.clientHeight,
+        quickHeight: quickRow.height,
+        quickGap: quickBreak.left - quickRow.right
+      };
+    })()`);
+    assert.ok(mobileDash.scrollWidth <= mobileDash.innerWidth, 'Mobile connected dashboard must have zero horizontal overflow');
+    assert.ok(mobileDash.quickHeight >= 32, 'Quick duration row must render');
+    assert.ok(mobileDash.quickGap >= 6, 'Quick Focus & Break pills must not overlap');
+    assert.ok(mobileDash.homeBottom <= mobileDash.navTop + 4, `Mobile #tab-home bottom (${mobileDash.homeBottom}) must fit above #bottomNavBar top (${mobileDash.navTop})`);
 
     assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
     assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join('; ')}`);

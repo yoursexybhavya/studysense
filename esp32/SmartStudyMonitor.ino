@@ -429,14 +429,9 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
         manualOverrideActive = false;
         manualBuzzerOn = false;
       }
-      userPausedInAuto = false;
       clearSensorAlerts();
-      if (!isBreakSession && currentState != STATE_BREAK) {
-        setTimerForState(STATE_BREAK);
-        lastSecondTickMs = millis();
-      } else {
-        setTimerForState(STATE_IDLE);
-      }
+      bool toBreak = (!isBreakSession && currentState != STATE_BREAK);
+      prepareModeStandby(toBreak, true);
       triggerBuzzer(1, 80, 50);
     } else if (rx == "START" || rx == "RESUME") {
       if (isAutoMode) {
@@ -490,19 +485,16 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
         manualOverrideActive = false;
         manualBuzzerOn = false;
       }
-      userPausedInAuto = false;
       clearSensorAlerts();
-      setTimerForState(STATE_IDLE);
+      prepareModeStandby(false, true);
       triggerBuzzer(1, 80, 50);
     } else if (rx == "MODE_BREAK") {
       if (isAutoMode) {
         manualOverrideActive = false;
         manualBuzzerOn = false;
       }
-      userPausedInAuto = false;
       clearSensorAlerts();
-      setTimerForState(STATE_BREAK);
-      lastSecondTickMs = millis();
+      prepareModeStandby(true, true);
       triggerBuzzer(1, 80, 50);
     } else if (rx == "MODE_AUTO" || rx == "MODE:AUTO") {
       isAutoMode = true;
@@ -870,6 +862,19 @@ void beginStudySessionCalibration() {
   Serial.println("[CALIB] Study Mode started -> Auto-detecting user distance for 5s (alerts muted)...");
 }
 
+void prepareModeStandby(bool breakMode, bool preventAutoResume) {
+  currentState = STATE_IDLE;
+  buttonSessionActive = false;
+  isBreakSession = breakMode;
+  UserProfile& p = profiles[activeProfileIdx];
+  totalSessionSeconds = (breakMode ? p.breakMins : p.studyMins) * 60UL;
+  remainingSeconds = totalSessionSeconds;
+  sessionSawPresence = false;
+  resetStudySessionCalibration();
+  userPausedInAuto = preventAutoResume ? isAutoMode : false;
+  bleNotifyPending = true;
+}
+
 void setTimerForState(SessionState newState) {
   currentState = newState;
   UserProfile& p = profiles[activeProfileIdx];
@@ -1174,6 +1179,8 @@ int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
 
   activeProfileIdx = targetIdx;
   UserProfile& target = profiles[activeProfileIdx];
+  uint16_t prevStudyMins = target.studyMins;
+  uint16_t prevBreakMins = target.breakMins;
   target.configured = true;
   if (doc.containsKey("studyDurationMins"))   target.studyMins = constrain(doc["studyDurationMins"].as<int>(), 1, 180);
   else if (doc.containsKey("s"))              target.studyMins = constrain(doc["s"].as<int>(), 1, 180);
@@ -1194,13 +1201,9 @@ int applyConfigJson(const JsonObject& doc, int explicitIdx, String& outErr) {
 
   saveProfileToPrefs(activeProfileIdx);
   saveSystemStateToPrefs();
-  if (currentState == STATE_IDLE) {
-    if (isBreakSession) {
-      totalSessionSeconds = target.breakMins * 60UL;
-      remainingSeconds = totalSessionSeconds;
-    } else {
-      setTimerForState(STATE_IDLE);
-    }
+  if (currentState == STATE_IDLE ||
+      (currentState == STATE_PAUSED && (target.studyMins != prevStudyMins || target.breakMins != prevBreakMins))) {
+    prepareModeStandby(isBreakSession, userPausedInAuto);
   }
   triggerConfirmBuzzerMs(1050);
   return activeProfileIdx;
@@ -1708,7 +1711,8 @@ void setupWebServer() {
           }
           lastSecondTickMs = millis();
         } else if (currentState == STATE_IDLE) {
-          setTimerForState(isBreakSession ? STATE_BREAK : STATE_STUDY);
+          bool startBreak = isBreakSession || (mode == "break");
+          setTimerForState(startBreak ? STATE_BREAK : STATE_STUDY);
           if (currentState == STATE_STUDY && !isAutoMode) {
             lastPresenceSeenMs = millis();
             studentPresent = true;
@@ -1742,26 +1746,13 @@ void setupWebServer() {
       triggerBuzzer(1, 80, 50);
     } else if (action == "mode") {
       clearSensorAlerts();
-      userPausedInAuto = false;
       bool toBreak = (mode == "break") || (mode.length() == 0 && !isBreakSession && currentState != STATE_BREAK);
-      if (toBreak) {
-        setTimerForState(STATE_BREAK);
-        lastSecondTickMs = millis();
-      } else {
-        setTimerForState(STATE_IDLE);
-      }
+      prepareModeStandby(toBreak, true);
       triggerBuzzer(1, 80, 50);
     } else if (action == "reset") {
       clearSensorAlerts();
-      userPausedInAuto = false;
-      if (mode == "break") {
-        isBreakSession = true;
-        currentState = STATE_IDLE;
-        totalSessionSeconds = profiles[activeProfileIdx].breakMins * 60UL;
-        remainingSeconds = totalSessionSeconds;
-      } else {
-        setTimerForState(STATE_IDLE);
-      }
+      bool resetToBreak = (mode == "break") || (mode.length() == 0 && isBreakSession);
+      prepareModeStandby(resetToBreak, true);
       triggerBuzzer(1, 100, 50);
     } else if (action == "toggle" || action == "dismiss" || action.length() == 0) {
       handleShortButtonPress();

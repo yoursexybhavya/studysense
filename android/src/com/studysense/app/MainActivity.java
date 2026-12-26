@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (bleClient != null) bleClient.disconnect();
+        if (bleClient != null) bleClient.destroy();
         if (connectivityManager != null && wifiCallback != null) {
             try { connectivityManager.unregisterNetworkCallback(wifiCallback); } catch (Exception ignored) {}
         }
@@ -295,16 +295,16 @@ public class MainActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionCode;
         } catch (Exception e) {
-            return 9;
+            return 10;
         }
     }
 
     private String getInstalledVersionName() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.4.0";
+            return info.versionName != null ? info.versionName : "1.4.1";
         } catch (Exception e) {
-            return "1.4.0";
+            return "1.4.1";
         }
     }
 

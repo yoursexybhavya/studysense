@@ -17,8 +17,10 @@ import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.os.Build;
@@ -69,6 +71,7 @@ final class StudySenseBleClient {
     private boolean servicesReady = false;
     private boolean gattBusy = false;
     private int connectAttempts = 0;
+    private boolean receiverRegistered = false;
 
     private final Runnable bondedFallbackTask = this::tryBondedFallback;
     private final Runnable scanTimeoutTask = this::onScanTimeout;
@@ -77,13 +80,51 @@ final class StudySenseBleClient {
     private Runnable pendingConnectRunnable;
     private Runnable retryConnectRunnable;
 
+    private final BroadcastReceiver btStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) return;
+            int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
+            if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
+                handler.post(() -> handleAdapterDisabled());
+            }
+        }
+    };
+
     StudySenseBleClient(Activity activity, Callback callback) {
         this.activity = activity;
         this.callback = callback;
+        IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                activity.registerReceiver(btStateReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                activity.registerReceiver(btStateReceiver, filter);
+            }
+            receiverRegistered = true;
+        } catch (Exception ignored) {}
+    }
+
+    private boolean isBluetoothEnabled() {
+        BluetoothManager bm = (BluetoothManager) activity.getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
+        return adapter != null && adapter.isEnabled();
+    }
+
+    private void handleAdapterDisabled() {
+        boolean wasActive = connected || scanning || pendingConnect || targetDevice != null || bluetoothGatt != null;
+        pendingConnect = false;
+        userDisconnected = true;
+        disconnectInternal(wasActive, "Bluetooth turned off");
     }
 
     boolean isConnected() {
-        return connected;
+        if (!connected) return false;
+        if (!isBluetoothEnabled()) {
+            handler.post(this::handleAdapterDisabled);
+            return false;
+        }
+        return true;
     }
 
     void connect() {
@@ -125,6 +166,10 @@ final class StudySenseBleClient {
     void write(String payload) {
         if (payload == null) return;
         handler.post(() -> {
+            if (!isBluetoothEnabled()) {
+                handleAdapterDisabled();
+                return;
+            }
             if (!connected || bluetoothGatt == null || cmdChar == null) return;
             byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
             int props = cmdChar.getProperties();
@@ -153,6 +198,14 @@ final class StudySenseBleClient {
             userDisconnected = true;
             disconnectInternal(true);
         });
+    }
+
+    void destroy() {
+        if (receiverRegistered) {
+            receiverRegistered = false;
+            try { activity.unregisterReceiver(btStateReceiver); } catch (Exception ignored) {}
+        }
+        disconnect();
     }
 
     void handlePermissionsResult(int requestCode) {
@@ -422,6 +475,10 @@ final class StudySenseBleClient {
     }
 
     private void disconnectInternal(boolean emitEvent) {
+        disconnectInternal(emitEvent, "Disconnected");
+    }
+
+    private void disconnectInternal(boolean emitEvent, String detail) {
         stopScan();
         cancelPendingConnectRunnables();
         connected = false;
@@ -432,7 +489,7 @@ final class StudySenseBleClient {
         gattQueue.clear();
         gattBusy = false;
         closeGattOnly();
-        if (emitEvent) callback.onState("disconnected", "Disconnected");
+        if (emitEvent) callback.onState("disconnected", detail != null ? detail : "Disconnected");
     }
 
     private void enqueueOp(Runnable op) {
@@ -534,7 +591,7 @@ final class StudySenseBleClient {
                     if (!servicesReady) {
                         scheduleRetryOrFail("Bluetooth GATT handshake failed (status " + status + ")");
                     } else {
-                        disconnectInternal(true);
+                        disconnectInternal(true, isBluetoothEnabled() ? "StudyMonitor disconnected" : "Bluetooth turned off");
                     }
                 }
             });

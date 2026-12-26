@@ -233,24 +233,68 @@
       display: flex;
       align-items: flex-end;
       gap: 3px;
-      height: 22px;
+      height: 16px;
       width: 100%;
     }
     .ss-tick {
       flex: 1 1 0%;
-      height: 9px;
+      height: 7px;
       border-radius: 1.5px;
       background-color: #dad4c7;
       transition: background-color 180ms var(--ease-out);
     }
     .ss-tick.tall {
-      height: 17px;
+      height: 14px;
     }
     .ss-tick.on {
       background-color: var(--accent);
     }
     .ss-tick.on-break {
       background-color: var(--led-green);
+    }
+
+    /* Quick Dashboard Duration Steppers */
+    .ss-dur-well {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px 6px 10px;
+      border-radius: 0.5rem;
+      background-color: var(--bg-raised);
+      border: 1px solid var(--hairline-strong);
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+    }
+    .ss-dur-well.active-study {
+      background-color: var(--accent-soft);
+      border-color: var(--accent-cta);
+    }
+    .ss-dur-well.active-break {
+      background-color: var(--led-green-bg);
+      border-color: var(--led-green-border);
+    }
+    .ss-dur-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background-color: var(--bg-card);
+      color: var(--text-primary);
+      border: 1px solid var(--hairline-strong);
+      flex-shrink: 0;
+      transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out);
+    }
+    .ss-dur-btn:hover:not(:disabled) {
+      background-color: var(--bg-hover);
+    }
+    .ss-dur-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .ss-dur-val {
+      min-width: 34px;
+      text-align: center;
     }
 
     /* Signature Desk Calibration Distance Ruler */
@@ -581,11 +625,11 @@
 
         <div class="space-y-1.5">
           <div id="connectGateBadge" class="inline-flex items-center gap-2 px-3 py-1 rounded-md text-xs font-medium" style="background:var(--led-blue-bg);border:1px solid var(--led-blue-border);color:var(--led-blue-ink);">
-            <span class="w-2 h-2 rounded-full" style="background:var(--led-blue);"></span>
-            <span>Stand in standby · Ready to pair</span>
+            <span id="connectGateDot" class="w-2 h-2 rounded-full" style="background:var(--led-blue);"></span>
+            <span id="connectGateBadgeText">Stand in standby · Ready to pair</span>
           </div>
-          <h2 class="text-xl font-bold tracking-tight" style="color:var(--text-primary);">Connect your StudySense stand</h2>
-          <p class="text-xs leading-relaxed" style="color:var(--text-secondary);">
+          <h2 id="connectGateHeading" class="text-xl font-bold tracking-tight" style="color:var(--text-primary);">Connect your StudySense stand</h2>
+          <p id="connectGateDesc" class="text-xs leading-relaxed" style="color:var(--text-secondary);">
             Your focus timer and posture profile stay saved directly on your desk stand.
           </p>
         </div>
@@ -822,10 +866,10 @@
   </div>
 
   <!-- ================= MAIN SCROLLABLE CONTENT ================= -->
-  <main id="mainScrollContainer" class="px-4 pt-3 space-y-2.5">
+  <main id="mainScrollContainer" class="px-4 pt-2 space-y-2">
 
     <!-- TAB 1: DASHBOARD -->
-    <section id="tab-home" class="space-y-2.5">
+    <section id="tab-home" class="space-y-2">
       <!-- Mode Switch -->
       <div class="grid grid-cols-2 p-1 rounded-xl gap-1" style="background:var(--bg-track-well);">
         <button id="modeStudyBtn" onclick="setTimerMode('study', true)" class="h-9 text-xs font-semibold rounded-lg ss-press flex items-center justify-center gap-1.5" style="background:var(--bg-carbon);color:#f3f0e8;">
@@ -839,7 +883,7 @@
       </div>
 
       <!-- Hero Timer Instrument Panel -->
-      <div class="ss-card px-4 py-3.5 space-y-2.5">
+      <div class="ss-card px-4 py-3 space-y-2">
         <div class="flex items-baseline justify-between gap-2">
           <span id="timerStatusLabel" class="text-xs font-bold tracking-wider uppercase" style="color:var(--accent-ink);">READY TO FOCUS</span>
           <span id="targetGoalText" class="text-xs font-medium tabular-nums truncate" style="color:var(--text-muted);">Break every 25m · Straight Lock</span>
@@ -868,6 +912,34 @@
           <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span>
         </div>
 
+        <!-- Quick Focus & Break Duration Steppers -->
+        <div class="grid grid-cols-2 gap-2">
+          <div id="quickFocusWell" class="ss-dur-well active-study">
+            <span class="text-xs font-semibold" style="color:var(--text-secondary);">Focus</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <button id="quickFocusDecBtn" type="button" onclick="adjustQuickDuration('study', -5)" aria-label="Decrease focus minutes" class="ss-dur-btn ss-press">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6H9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+              <span id="quickFocusVal" class="ss-dur-val font-mono tabular-nums text-xs font-bold" style="color:var(--text-primary);">25m</span>
+              <button id="quickFocusIncBtn" type="button" onclick="adjustQuickDuration('study', 5)" aria-label="Increase focus minutes" class="ss-dur-btn ss-press">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2.5V9.5M2.5 6H9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="quickBreakWell" class="ss-dur-well">
+            <span class="text-xs font-semibold" style="color:var(--text-secondary);">Break</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <button id="quickBreakDecBtn" type="button" onclick="adjustQuickDuration('break', -1)" aria-label="Decrease break minutes" class="ss-dur-btn ss-press">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6H9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+              <span id="quickBreakVal" class="ss-dur-val font-mono tabular-nums text-xs font-bold" style="color:var(--text-primary);">5m</span>
+              <button id="quickBreakIncBtn" type="button" onclick="adjustQuickDuration('break', 1)" aria-label="Increase break minutes" class="ss-dur-btn ss-press">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2.5V9.5M2.5 6H9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Primary Thumb-Zone Action Row -->
         <div class="flex items-center gap-2.5 w-full pt-0.5">
           <button onclick="resetTimer()" title="Reset Session" aria-label="Reset Session" class="ss-btn-secondary w-11 h-11 flex items-center justify-center shrink-0">
@@ -884,7 +956,7 @@
       </div>
 
       <!-- Desk Calibration Distance Ruler + Ruled Telemetry Footer -->
-      <div id="distanceRulerCard" class="ss-card p-3.5 space-y-2.5">
+      <div id="distanceRulerCard" class="ss-card p-3 space-y-2">
         <div class="space-y-2">
           <div class="flex items-baseline justify-between gap-2">
             <div class="min-w-0">
@@ -998,7 +1070,7 @@
             <span style="color:var(--text-secondary);">Study session length</span>
             <span id="valStudyDur" class="font-mono tabular-nums" style="color:var(--text-primary);">25 mins</span>
           </div>
-          <input id="inputStudyDur" type="range" min="15" max="60" step="5" value="25" oninput="updateSettingsUI()" class="ss-range">
+          <input id="inputStudyDur" type="range" min="5" max="120" step="5" value="25" oninput="updateSettingsUI()" class="ss-range">
         </div>
 
         <div>
@@ -1006,7 +1078,7 @@
             <span style="color:var(--text-secondary);">Break length</span>
             <span id="valBreakDur" class="font-mono tabular-nums" style="color:var(--text-primary);">5 mins</span>
           </div>
-          <input id="inputBreakDur" type="range" min="3" max="20" step="1" value="5" oninput="updateSettingsUI()" class="ss-range">
+          <input id="inputBreakDur" type="range" min="1" max="30" step="1" value="5" oninput="updateSettingsUI()" class="ss-range">
         </div>
 
         <div>
@@ -1072,7 +1144,7 @@
       <div class="ss-card p-4 flex items-center justify-between gap-3">
         <div>
           <span class="text-xs font-bold" style="color:var(--text-primary);">App version</span>
-          <p id="appVersionText" class="text-xs mt-0.5 font-medium" style="color:var(--led-green-ink);"><i class="fa-solid fa-check-circle mr-1"></i> Version 1.4.0 (Up to date)</p>
+          <p id="appVersionText" class="text-xs mt-0.5 font-medium" style="color:var(--led-green-ink);"><i class="fa-solid fa-check-circle mr-1"></i> Version 1.4.1 (Up to date)</p>
         </div>
         <button id="checkUpdatesBtn" onclick="checkAppUpdates()" class="ss-btn-secondary h-9 px-3 text-xs shrink-0">
           Check Updates
@@ -1292,8 +1364,8 @@
   <!-- ================= JAVASCRIPT CONTROLLER ENGINE ================= -->
   <script>
     // --- 1. CONSTANTS & USER PROFILES STATE (NO DUMMY DATA) ---
-    const APP_VERSION_NAME = '1.4.0';
-    const APP_VERSION_CODE = 9;
+    const APP_VERSION_NAME = '1.4.1';
+    const APP_VERSION_CODE = 10;
     const CLOUD_API_BASE = 'https://studysense-eight.vercel.app';
     function getApiBase() {
       return location.protocol === 'file:' ? CLOUD_API_BASE : '';
@@ -1406,6 +1478,9 @@
     let espTransport = 'none';
     let espPollInterval = null;
     let gatePollInterval = null;
+    let bleWatchdogInterval = null;
+    let _quickDurSyncTimer = null;
+    let _pendingDurProfile = null;
     let autoMode = true;
     let manualState = { green: true, blue: false, red: false, buzzer: false };
     let bleDevice = null;
@@ -1514,6 +1589,35 @@
 
     // --- 2. INITIALIZATION ON LAUNCH (CONNECTION-GATED) ---
     let _studySenseInitialized = false;
+    function setGateDisconnectStatus(reason = '') {
+      const badge = document.getElementById('connectGateBadge');
+      const dot = document.getElementById('connectGateDot');
+      const badgeText = document.getElementById('connectGateBadgeText');
+      const heading = document.getElementById('connectGateHeading');
+      const desc = document.getElementById('connectGateDesc');
+      const hasReason = Boolean(reason && String(reason).trim());
+
+      if (badge && badge.style) {
+        badge.style.background = hasReason ? 'var(--led-red-bg)' : 'var(--led-blue-bg)';
+        badge.style.borderColor = hasReason ? 'var(--led-red-border)' : 'var(--led-blue-border)';
+        badge.style.color = hasReason ? 'var(--led-red-ink)' : 'var(--led-blue-ink)';
+      }
+      if (dot && dot.style) {
+        dot.style.background = hasReason ? 'var(--led-red)' : 'var(--led-blue)';
+      }
+      if (badgeText) {
+        badgeText.innerText = hasReason ? `${reason} · Not connected` : 'Stand in standby · Ready to pair';
+      }
+      if (heading) {
+        heading.innerText = hasReason ? 'No device connected' : 'Connect your StudySense stand';
+      }
+      if (desc) {
+        desc.innerText = hasReason
+          ? 'Turn Bluetooth back on or reconnect your StudyMonitor stand to continue studying.'
+          : 'Your focus timer and posture profile stay saved directly on your desk stand.';
+      }
+    }
+
     function setGateLog(msg) {
       const gateLog = document.getElementById('connectGateLog');
       if (gateLog) gateLog.innerText = msg;
@@ -1566,6 +1670,7 @@
       document.getElementById('targetGoalText').innerText = 'Connect ESP32 first';
       document.getElementById('timerStatusLabel').innerText = 'DEVICE NOT CONNECTED';
       document.getElementById('timerDisplay').innerText = '--:--';
+      renderQuickDurationUI(null);
       drawTimerRing(0);
       document.getElementById('distanceStat').innerText = '-- cm';
       document.getElementById('distanceStatus').innerText = 'Standby (Connect Device)';
@@ -1835,7 +1940,8 @@
       }
 
       document.getElementById('todayStudyStat').innerText = `${profile.todayStudied || 0} mins`;
-      document.getElementById('targetGoalText').innerText = `Break every ${profile.studyMins}m · Straight Lock`;
+      document.getElementById('targetGoalText').innerText = `Focus ${profile.studyMins}m · Break ${profile.breakMins}m`;
+      renderQuickDurationUI(profile);
 
       // Settings Tab
       document.getElementById('settingsProfileName').innerText = safeName;
@@ -1847,7 +1953,8 @@
       document.getElementById('toggleLED').checked = profile.led;
       updateSettingsUI();
 
-      if (!options || !options.skipTimerReset) {
+      const needsInitialRender = (document.getElementById('timerDisplay')?.innerText || '').includes('-');
+      if (!options || !options.skipTimerReset || needsInitialRender) {
         pauseTimer();
         setTimerMode('study');
       }
@@ -2059,11 +2166,86 @@
       await syncToCloud();
     }
 
+    function renderQuickDurationUI(profile) {
+      const focusValEl = document.getElementById('quickFocusVal');
+      const breakValEl = document.getElementById('quickBreakVal');
+      const btnIds = ['quickFocusDecBtn', 'quickFocusIncBtn', 'quickBreakDecBtn', 'quickBreakIncBtn'];
+      const isReady = Boolean(profile);
+      if (focusValEl) focusValEl.innerText = isReady ? `${profile.studyMins}m` : '--m';
+      if (breakValEl) breakValEl.innerText = isReady ? `${profile.breakMins}m` : '--m';
+      btnIds.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = !isReady;
+      });
+    }
+
+    async function flushPendingDurationSync() {
+      if (_quickDurSyncTimer) {
+        clearTimeout(_quickDurSyncTimer);
+        _quickDurSyncTimer = null;
+      }
+      const prof = _pendingDurProfile || getActiveProfile();
+      _pendingDurProfile = null;
+      if (!prof) return;
+      if (espConnected) {
+        await saveProfileToESP32(prof, false);
+      }
+      await syncToCloud(true);
+    }
+
+    function adjustQuickDuration(kind, delta) {
+      const p = getActiveProfile();
+      if (!p) {
+        showToast('Connect ESP32 first', true);
+        return;
+      }
+      if (espConnected && espTransport === 'ble' && !isBleHardwareLinkAlive()) {
+        disconnectESP32(true, 'Bluetooth disconnected');
+        return;
+      }
+      if (kind === 'break') {
+        p.breakMins = clampInt((p.breakMins || 5) + Number(delta || 0), 1, 30, 5);
+      } else {
+        p.studyMins = clampInt((p.studyMins || 25) + Number(delta || 0), 5, 120, 25);
+      }
+
+      _lastEspProfilesSig = '';
+      saveToStorage();
+      renderQuickDurationUI(p);
+      const goalEl = document.getElementById('targetGoalText');
+      if (goalEl) goalEl.innerText = `Focus ${p.studyMins}m · Break ${p.breakMins}m`;
+      const sInput = document.getElementById('inputStudyDur');
+      const bInput = document.getElementById('inputBreakDur');
+      if (sInput) sInput.value = p.studyMins;
+      if (bInput) bInput.value = p.breakMins;
+      updateSettingsUI();
+
+      if (!timerRunning && timerMode === kind) {
+        totalSeconds = (kind === 'break' ? p.breakMins : p.studyMins) * 60;
+        timeLeftSeconds = totalSeconds;
+        _timerModeLockUntil = Date.now() + 2500;
+        updateTimerDisplay();
+        drawTimerRing(0);
+        renderTimerModeUI();
+      }
+      updateJsonPreview();
+      showToast(kind === 'break' ? `Break set to ${p.breakMins}m` : `Focus set to ${p.studyMins}m`);
+
+      _pendingDurProfile = p;
+      clearTimeout(_quickDurSyncTimer);
+      _quickDurSyncTimer = setTimeout(() => {
+        flushPendingDurationSync();
+      }, 350);
+    }
+
     // --- 6. TIMER ENGINE ---
     function renderTimerModeUI() {
       const studyBtn = document.getElementById('modeStudyBtn');
       const breakBtn = document.getElementById('modeBreakBtn');
       const statusLabel = document.getElementById('timerStatusLabel');
+      const focusWell = document.getElementById('quickFocusWell');
+      const breakWell = document.getElementById('quickBreakWell');
+      const btnTextEl = document.getElementById('timerBtnText');
 
       if (studyBtn && breakBtn) {
         if (timerMode === 'study') {
@@ -2083,6 +2265,16 @@
         }
       }
 
+      if (focusWell && focusWell.classList) {
+        focusWell.classList.toggle('active-study', timerMode === 'study');
+      }
+      if (breakWell && breakWell.classList) {
+        breakWell.classList.toggle('active-break', timerMode === 'break');
+      }
+      if (btnTextEl && !timerRunning) {
+        btnTextEl.innerText = timerMode === 'break' ? 'Start Break' : 'Start Focus';
+      }
+
       if (statusLabel) {
         if (timerRunning) {
           statusLabel.innerText = timerMode === 'study' ? "FOCUSING" : "ON BREAK";
@@ -2098,6 +2290,10 @@
     function setTimerMode(mode, syncHardware = false) {
       const p = getActiveProfile();
       if (!p) return;
+      if (syncHardware && espConnected && espTransport === 'ble' && !isBleHardwareLinkAlive()) {
+        disconnectESP32(true, 'Bluetooth disconnected');
+        return;
+      }
       timerMode = mode === 'break' ? 'break' : 'study';
       pauseTimer();
 
@@ -2109,6 +2305,9 @@
 
       if (syncHardware) {
         _timerModeLockUntil = Date.now() + 2500;
+        if (_quickDurSyncTimer) {
+          flushPendingDurationSync();
+        }
         if (espTransport === 'ble') {
           sendBLECommand(timerMode === 'break' ? 'MODE_BREAK' : 'MODE_STUDY');
         } else {
@@ -2118,10 +2317,17 @@
     }
 
     function toggleTimer() {
+      if (espConnected && espTransport === 'ble' && !isBleHardwareLinkAlive()) {
+        disconnectESP32(true, 'Bluetooth disconnected');
+        return;
+      }
       if (timerRunning) {
         pauseTimer();
         sendTimerActionToESP32('pause');
       } else {
+        if (_quickDurSyncTimer) {
+          flushPendingDurationSync();
+        }
         startTimer();
         sendTimerActionToESP32('start');
       }
@@ -2131,7 +2337,7 @@
       if (timerRunning) return;
       initAudio();
       timerRunning = true;
-      document.getElementById('timerBtnText').innerText = "Pause Session";
+      document.getElementById('timerBtnText').innerText = timerMode === 'break' ? "Pause Break" : "Pause Session";
       document.getElementById('timerBtnIcon').className = "fa-solid fa-pause text-xs";
       const mainBtn = document.getElementById('timerMainBtn');
       if (mainBtn) {
@@ -2150,7 +2356,7 @@
     function pauseTimer() {
       timerRunning = false;
       clearInterval(timerInterval);
-      document.getElementById('timerBtnText').innerText = "Start Focus";
+      document.getElementById('timerBtnText').innerText = timerMode === 'break' ? "Start Break" : "Start Focus";
       document.getElementById('timerBtnIcon').className = "fa-solid fa-play text-xs";
       const mainBtn = document.getElementById('timerMainBtn');
       if (mainBtn) {
@@ -3387,7 +3593,27 @@
       }, 1500);
     }
 
+    function isBleHardwareLinkAlive() {
+      if (espTransport !== 'ble') return true;
+      if (window.StudySenseNative && typeof window.StudySenseNative.isBleSupported === 'function' && window.StudySenseNative.isBleSupported() && !bleDevice) {
+        return typeof window.StudySenseNative.isBleConnected === 'function'
+          ? Boolean(window.StudySenseNative.isBleConnected())
+          : true;
+      }
+      if (window.StudySenseNativeBLE && !bleDevice) {
+        return Boolean(window.StudySenseNativeBLE.connected);
+      }
+      if (bleDevice) {
+        return Boolean(bleDevice.gatt && bleDevice.gatt.connected);
+      }
+      return true;
+    }
+
     async function sendBLECommand(cmd) {
+      if (espConnected && espTransport === 'ble' && !isBleHardwareLinkAlive()) {
+        disconnectESP32(true, 'Bluetooth disconnected');
+        return;
+      }
       if (window.StudySenseNative && typeof window.StudySenseNative.bleWrite === 'function' && window.StudySenseNative.isBleConnected?.()) {
         try { window.StudySenseNative.bleWrite(String(cmd)); } catch (e) {}
         return;
@@ -3407,7 +3633,15 @@
       espTransport = 'ble';
       desktopDemoUnlocked = false;
       clearInterval(gatePollInterval);
+      clearInterval(bleWatchdogInterval);
+      setGateDisconnectStatus('');
       _lastEspProfilesSig = '';
+      bleWatchdogInterval = setInterval(() => {
+        if (!espConnected || espTransport !== 'ble') return;
+        if (!isBleHardwareLinkAlive()) {
+          disconnectESP32(true, 'Bluetooth disconnected');
+        }
+      }, 1500);
       const gate = document.getElementById('deviceConnectModal');
       if (gate) gate.classList.add('hidden');
       updateConnectionUI('ble');
@@ -3417,11 +3651,12 @@
 
     window._onNativeBleState = function(state, detail) {
       if (state === 'scanning' || state === 'connecting') {
+        setGateDisconnectStatus('');
         setGateLog(detail || 'Scanning for Bluetooth StudyMonitor...');
       } else if (state === 'connected') {
         onBleSessionEstablished(detail || 'StudyMonitor');
       } else if (state === 'disconnected') {
-        disconnectESP32(true);
+        disconnectESP32(true, detail || 'Bluetooth disconnected');
       } else if (state === 'error') {
         setGateLog(`Bluetooth error: ${detail || 'connection failed'}`);
         showToast(detail || 'Bluetooth connection failed', true);
@@ -3526,9 +3761,13 @@
       connectESP32FromGate(false);
     }
 
-    function disconnectESP32(fromRemote = false) {
+    function disconnectESP32(fromRemote = false, reason = '') {
+      const wasConnected = espConnected;
       const wasHttp = espTransport === 'http';
       const ip = (document.getElementById('espIpInput')?.value || '192.168.4.1').trim();
+      clearTimeout(_quickDurSyncTimer);
+      _quickDurSyncTimer = null;
+      _pendingDurProfile = null;
       if (!fromRemote && wasHttp && location.protocol !== 'https:' && ip) {
         fetch(`http://${ip}/disconnect`, { method: 'POST' }).catch(() => {});
       }
@@ -3547,13 +3786,24 @@
       espTransport = 'none';
       desktopDemoUnlocked = false;
       clearInterval(espPollInterval);
+      clearInterval(bleWatchdogInterval);
+      bleWatchdogInterval = null;
       if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
         bleDevice.gatt.disconnect();
       }
       bleCommandChar = null;
       bleProfilesChar = null;
-      setGateLog('Disconnected from StudyMonitor. Connect to load profiles.');
+      if (reason) {
+        setGateDisconnectStatus(reason);
+        setGateLog(`${reason}. Reconnect your StudyMonitor to continue.`);
+      } else {
+        setGateDisconnectStatus('');
+        setGateLog('Disconnected from StudyMonitor. Connect to load profiles.');
+      }
       renderUnconnectedDashboard();
+      if (fromRemote && wasConnected && reason) {
+        showToast(`${reason} — Device not connected`, true);
+      }
     }
 
     // --- 10. CLOUD PERSISTENCE ---

@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.4.0",
+  "versionCode": 10,
+  "versionName": "1.4.1",
   "apkUrl": "https://studysense-eight.vercel.app/StudySense.apk",
   "githubReleasesApi": "https://api.github.com/repos/yoursexybhavya/studysense/releases/latest",
-  "releaseNotes": "StudySense v1.4.0: Rebuilt complete UI/UX around the Braun Field Instrument system (Warm Stone + Carbon + Vermilion), added 28-tick vernier progress meter, high-contrast semantic hardware LED states across all screens, progressive JSON disclosure, fixed Focus Rain Audio visibility bug, and matched native iOS/Android light chrome & icons."
+  "releaseNotes": "StudySense v1.4.1: Added Dashboard Focus & Break quick duration steppers synced across app/ESP32/Cloud, fixed Break Mode auto-starting on switch, and hardened Bluetooth turn-off/disconnect detection across iOS CoreBluetooth, Android GATT, and WebView."
 }

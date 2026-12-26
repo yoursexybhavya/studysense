@@ -18,7 +18,9 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     private var profilesChar: CBCharacteristic?
     private var wantsConnect = false
     private var isScanning = false
+    private var isSessionConnected = false
     private var scanTimer: Timer?
+    private var linkTimer: Timer?
 
     func handleJSMessage(_ body: Any) {
         guard let dict = body as? [String: Any],
@@ -51,7 +53,7 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     func disconnect() {
         wantsConnect = false
         stopScan()
-        if let p = peripheral, let central {
+        if let p = peripheral, let central, central.state == .poweredOn {
             central.cancelPeripheralConnection(p)
         }
         clearPeripheralState()
@@ -59,10 +61,55 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     }
 
     func write(_ payload: String) {
-        guard let peripheral, let cmdChar,
-              let data = payload.data(using: .utf8) else { return }
+        guard let central, central.state == .poweredOn else {
+            if isSessionConnected || peripheral != nil {
+                handleForcedDisconnect(detail: "Bluetooth turned off")
+            }
+            return
+        }
+        guard let peripheral, peripheral.state == .connected, let cmdChar,
+              let data = payload.data(using: .utf8) else {
+            if isSessionConnected && peripheral?.state != .connected {
+                handleForcedDisconnect(detail: "StudyMonitor disconnected")
+            }
+            return
+        }
         let writeType: CBCharacteristicWriteType = cmdChar.properties.contains(.write) ? .withResponse : .withoutResponse
         peripheral.writeValue(data, for: cmdChar, type: writeType)
+    }
+
+    private func handleForcedDisconnect(detail: String) {
+        let shouldEmit = isSessionConnected || peripheral != nil
+        wantsConnect = false
+        stopScan()
+        if let p = peripheral, let central, central.state == .poweredOn {
+            central.cancelPeripheralConnection(p)
+        }
+        clearPeripheralState()
+        if shouldEmit {
+            emitState("disconnected", detail: detail)
+        }
+    }
+
+    private func startLinkWatchdog() {
+        linkTimer?.invalidate()
+        linkTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                guard self.isSessionConnected else {
+                    self.linkTimer?.invalidate()
+                    self.linkTimer = nil
+                    return
+                }
+                guard let central = self.central, central.state == .poweredOn else {
+                    self.handleForcedDisconnect(detail: "Bluetooth turned off")
+                    return
+                }
+                if self.peripheral?.state != .connected {
+                    self.handleForcedDisconnect(detail: "StudyMonitor disconnected")
+                }
+            }
+        }
     }
 
     private func evaluateCentralStateAndScan(_ central: CBCentralManager) {
@@ -124,6 +171,9 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     }
 
     private func clearPeripheralState() {
+        linkTimer?.invalidate()
+        linkTimer = nil
+        isSessionConnected = false
         peripheral?.delegate = nil
         peripheral = nil
         statusChar = nil
@@ -156,6 +206,19 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     // MARK: - CBCentralManagerDelegate
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
+            if central.state != .poweredOn {
+                if self.isSessionConnected || self.peripheral != nil {
+                    let detail = (central.state == .poweredOff)
+                        ? "Bluetooth turned off"
+                        : "Bluetooth unavailable"
+                    self.handleForcedDisconnect(detail: detail)
+                    return
+                }
+                if self.isScanning {
+                    self.stopScan()
+                    self.wantsConnect = false
+                }
+            }
             if self.wantsConnect {
                 self.evaluateCentralStateAndScan(central)
             }
@@ -197,8 +260,11 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         MainActor.assumeIsolated {
+            let shouldEmit = self.isSessionConnected || self.peripheral != nil
             self.clearPeripheralState()
-            self.emitState("disconnected", detail: "StudyMonitor disconnected")
+            if shouldEmit {
+                self.emitState("disconnected", detail: "StudyMonitor disconnected")
+            }
         }
     }
 
@@ -236,6 +302,8 @@ final class BLEBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
                     peripheral.readValue(for: ch)
                 }
             }
+            self.isSessionConnected = true
+            self.startLinkWatchdog()
             self.emitState("connected", detail: peripheral.name ?? "StudyMonitor")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.write("REQ_SYNC")
