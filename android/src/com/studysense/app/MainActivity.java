@@ -18,6 +18,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -56,7 +57,15 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0e0f10"));
+        webView.setBackgroundColor(Color.parseColor("#f3f0e8"));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            View decor = getWindow().getDecorView();
+            decor.setSystemUiVisibility(
+                    decor.getSystemUiVisibility()
+                            | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                            | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            );
+        }
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -286,16 +295,16 @@ public class MainActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionCode;
         } catch (Exception e) {
-            return 8;
+            return 9;
         }
     }
 
     private String getInstalledVersionName() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.3.1";
+            return info.versionName != null ? info.versionName : "1.4.0";
         } catch (Exception e) {
-            return "1.3.1";
+            return "1.4.0";
         }
     }
 

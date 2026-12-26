@@ -1,23 +1,27 @@
 ---
-version: 1
+version: 2
 slug: "index-html"
 primary_target: "index.html"
-related_targets: []
+related_targets:
+  - "ios/Sources/App/ContentView.swift"
+  - "ios/Sources/App/WebView.swift"
+  - "ios/Sources/App/Info.plist"
+  - "android/res/values/styles.xml"
+  - "android/src/com/studysense/app/MainActivity.java"
+  - "manifest.json"
+  - "icon.svg"
 ---
 
 # Surface Brief: index.html
 
 - **Scope & Mode:** StudySense hardware controller web/PWA surface wrapped natively in iOS WKWebView and Android WebView (`Operate` mode).
-- **Audience & Task:** Students at a physical study desk connecting to their StudySense ESP32 stand via BLE/SoftAP, reading the 5s-locked constant desk distance, managing focus/break timers, switching profiles, and monitoring posture/absence hardware LEDs.
+- **Audience & Task:** Students sitting at a study desk pairing with their StudySense ESP32 stand over Bluetooth/Wi-Fi, tracking focus/break intervals, verifying straight-beam 5s-locked posture distance, toggling Rain Audio or hardware LEDs, and backing up profiles.
 
 ## Direction contract
 
-- **THESIS:** Replace glowing AI-SaaS glassmorphism and multi-hue cyan-indigo gradients with a matte obsidian-graphite & warm-stone hardware companion anchored by the physical enclosure's burnt-orange ring (`#e8642c`) and a signature Linear Desk Calibration Ruler.
-- **OWN-WORLD:** Matte graphite ground (`#0e0f10`), warm charcoal cards (`#161719`), raised hairline surfaces (`#1f2023`), warm alabaster text (`#f3f1ec` / `#a5a197` / `#6f6c65`), ember accent (`#e8642c`), off-white primary buttons (`#f3f1ec` ink `#0e0f10`), discrete Green (`#30b37b`), Blue (`#4f8cf6`), and Red (`#e5484d`) hardware LED pins; strictly zero gradient text, zero blur-glow shadows, zero pulsing/bouncing decorative motion.
-- **STORY:** A student links the stand once, watches the 5-second calibration marker lock onto their live linear desk ruler (`Locked Constant`), focuses cleanly with a monumental hairline timer dial, and switches effortlessly between profiles and settings on desktop or phone.
-- **FIRST VIEWPORT:** Top navigation bar with quiet brand mark, mode switch, and link badge; active student strip showing exact LED pill; segmented Study/Break switch; clean thin-stroke circular timer with tabular figures and high-contrast primary control; signature horizontal Calibration Distance Ruler above a compact 3-cell telemetry strip and physical hardware pin mirror; 4-tab fixed dock (`Dashboard`, `Profiles`, `Settings`, `ESP32 Link`).
-- **FORM:** Grounded candidate 4 (Matte Hardware Monograph — StudySense Studio Controller), `seed:6e6cd6139093f176`, raised with:
-  - Raised by `rw-centre-rail-reference-setting`: ruled `1px` hairline structural containers (`rgba(243,241,236,0.09)`), nested corner radii, crisp optical alignment, zero blurred frosted cards.
-  - Raised by `wayfinding-cartography-signage-terminal-yellow-wayfinding`: unambiguous single-glance state strip where operating mode, active LED state, and live locked/calibrating calibration state remain unmistakable at arm's length.
-  - Raised by `variable-font-specimen`: decisive scale contrast between `3.5rem` tabular timer figures and compact `12px` mono/UI readouts without heavy bold clutter.
-- **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+- **THESIS:** Replace dark SaaS monochrome panels and legacy cyan/indigo icons with **Concept 1 — Braun Field Instrument**: tactile warm-stone instrument planes, monumental left-aligned tabular countdown + 28-tick vernier progress bar, positive posture reinforcement, and progressive disclosure of technical JSON payloads.
+- **OWN-WORLD:** Warm Stone paper (`#f3f0e8` with subtle `12px` dot field), `#faf8f3` cream instrument cards, `#eae5da` / `#e5e0d4` control wells, Carbon `#161615` ink, Braun Vermilion (`#e8562a` / `#d14217` CTA / `#b93b14` ink), and semantic high-contrast hardware status tokens (`#145536` Green 26, `#1b4394` Blue 25, `#991f22` Red 33, `#7a4307` Amber).
+- **STORY:** A student pairs their stand smoothly, immediately reads `READY TO FOCUS` / `FOCUSING` and `Optimal Posture` on calm paper surfaces, watches the 28-tick vermilion meter track every minute, and receives unmistakable red alerts only when slouching or stepping away past 5 seconds.
+- **FIRST VIEWPORT:** Slim `#faf8f3` top header (`StudySense · IDEA Lab`, `AUTO`, connection badge), `#ebe6db` active student + `● LED` status strip, `Study Mode / Break Mode` toggle well, monumental `3.25rem` left-aligned countdown + 28-tick bar + thumb-zone `[↺] [Start Focus] [Audio]` action bar, linear Desk Calibration Ruler (`10–100cm`) with ruled 3-cell footer (`Studied today`, `Presence`, `Rain audio`), discrete 4-pin hardware strip (`Green 26`, `Blue 25`, `Red 33`, `Buzzer 23`), and fixed 4-tab dock.
+- **FORM:** User-selected Concept 1 (`Braun Field Instrument`), executed code-first across Web, iOS (`UIStatusBarStyleDarkContent`), Android (`windowLightStatusBar`), and desktop `pcSimulator`.
+- **FINISH:** Verified via `impeccable detect --json index.html`, `node scripts/verify_studysense.mjs` (13 VM tests + Chrome CDP checks), multi-screen PNG visual inspection, native iOS/Android builds, Vercel deployment, iPhone USB install, and GitHub release.

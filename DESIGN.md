@@ -1,58 +1,74 @@
 ---
 name: StudySense Design System
-description: Matte Hardware Monograph design system anchored in the ESP32 3D-printed desk stand and warm anodized accents.
+description: Braun Field Instrument design system built on warm tactile stone surfaces, carbon controls, and calibrated vermilion accents.
 colors:
-  bg-void: "#0e0f10"
-  bg-shell: "#121315"
-  bg-card: "#17181a"
-  bg-raised: "#1f2124"
-  bg-hover: "#27292d"
-  surface-border: "#2c2f34"
-  surface-track: "#2d3035"
-  surface-dot-off: "#35383e"
-  surface-pin-off: "#46494f"
+  bg-void: "#dad5cb"
+  bg-shell: "#f3f0e8"
+  bg-card: "#faf8f3"
+  bg-raised: "#eae5da"
+  bg-track-well: "#e5e0d4"
+  bg-hover: "#e1dbd0"
+  bg-carbon: "#161615"
+  bg-carbon-hover: "#2b2a27"
+  text-white: "#ffffff"
+  border-subtle-dark: "rgba(0, 0, 0, 0.08)"
   surface-ring-outline: "#52545b"
-  surface-sensor-cap: "#e5e2da"
-  text-primary: "#f3f1ec"
-  text-secondary: "#b6b1a7"
-  text-muted: "#938e85"
-  accent: "#e8642c"
-  accent-button: "#c24414"
-  accent-button-hover: "#b03c10"
-  accent-label: "#f28b5e"
-  led-green: "#30b37b"
-  led-green-text: "#75dfb0"
-  led-blue: "#4f8cf6"
-  led-blue-text: "#9cc0ff"
-  led-red: "#e5484d"
+  surface-border: "#ddd7cb"
+  surface-border-strong: "#cec7b9"
+  surface-track: "#dbd5c7"
+  surface-dot-off: "#c5beb0"
+  surface-pin-off: "#9d9689"
+  surface-strip: "#ebe6db"
+  text-primary: "#161615"
+  text-secondary: "#4e4b45"
+  text-muted: "#6b665d"
+  accent: "#e8562a"
+  accent-cta: "#d14217"
+  accent-cta-hover: "#bd3810"
+  accent-ink: "#b93b14"
+  accent-soft: "#faeae4"
+  led-green: "#1f8a58"
+  led-green-bg: "#dfefe6"
+  led-green-border: "#207d52"
+  led-green-ink: "#145536"
+  led-blue: "#2e6be6"
+  led-blue-bg: "#e1eaf9"
+  led-blue-border: "#2b61cf"
+  led-blue-ink: "#1b4394"
+  led-red: "#c83e3e"
+  led-red-bg: "#fce7e6"
+  led-red-ink: "#991f22"
   danger-button: "#b92b30"
-  led-amber: "#d9822b"
-  led-amber-text: "#f3cf9c"
-  border-white-subtle: "rgba(255, 255, 255, 0.25)"
-  shadow-dark: "rgba(0, 0, 0, 0.45)"
+  led-amber: "#b96a12"
+  led-amber-bg: "#fbf0dd"
+  led-amber-border: "#c2761d"
+  led-amber-ink: "#7a4307"
+  toast-green: "#4cd395"
+  toast-amber: "#f5b041"
+  card-highlight: "#fffcf7"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
-    fontSize: "2.75rem"
-    fontWeight: 600
-    lineHeight: 1
-    letterSpacing: "-0.025em"
+    fontSize: "3.25rem"
+    fontWeight: 700
+    lineHeight: 0.96
+    letterSpacing: "-0.04em"
   heading:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
     fontSize: "1.125rem"
-    fontWeight: 600
+    fontWeight: 700
     lineHeight: 1.3
-    letterSpacing: "-0.015em"
+    letterSpacing: "-0.02em"
   body:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
     fontSize: "0.75rem"
-    fontWeight: 400
+    fontWeight: 500
     lineHeight: 1.5
     letterSpacing: "normal"
   label:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
-    fontSize: "0.6875rem"
-    fontWeight: 500
+    fontSize: "0.75rem"
+    fontWeight: 600
     lineHeight: 1.25
     letterSpacing: "normal"
   mono:
@@ -62,10 +78,13 @@ typography:
     lineHeight: 1.35
     letterSpacing: "normal"
 rounded:
+  tick: "1.5px"
+  pin: "1px"
   xs: "3px"
-  xxs: "4px"
+  xxs: "0.25rem"
   sm: "6px"
-  ruler: "8px"
+  ruler: "7px"
+  btn-sm: "0.5rem"
   md: "10px"
   lg: "12px"
   card: "14px"
@@ -81,19 +100,19 @@ spacing:
   xl: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.text-primary}"
-    textColor: "{colors.bg-void}"
-    rounded: "{rounded.lg}"
-    height: "48px"
+    backgroundColor: "{colors.bg-carbon}"
+    textColor: "{colors.bg-shell}"
+    rounded: "{rounded.md}"
+    height: "44px"
   button-accent:
-    backgroundColor: "{colors.accent-button}"
+    backgroundColor: "{colors.accent-cta}"
     textColor: "#ffffff"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.md}"
     height: "44px"
   button-secondary:
     backgroundColor: "{colors.bg-raised}"
     textColor: "{colors.text-primary}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.md}"
     height: "44px"
   surface-card:
     backgroundColor: "{colors.bg-card}"
@@ -104,45 +123,23 @@ components:
 
 ## Overview
 
-StudySense uses a **Matte Hardware Monograph** visual system derived directly from the physical 3D-printed ESP32 study stand (`3d_model/` slate body with the `04_Accent_Ring_Orange.stl` ring and discrete Green/Blue/Red GPIO status LEDs). The interface stays completely self-contained offline inside `index.html` across iOS (`WKWebView`), Android (`WebView`), ESP32 SoftAP (`192.168.4.1`), and PWA desktop/mobile shells.
+StudySense uses the **Braun Field Instrument** visual system inspired by Dieter Rams desk chronometers and StudySense's physical 3D-printed hardware pod (`#161615` charcoal + `#e8562a` orange ring). All UI styles, SVG masks, and controller scripts run self-contained offline inside `index.html`, mirrored natively in iOS `WKWebView` and Android `WebView` (`v1.4.0`).
 
 ## Colors
 
-- **Matte Neutral Hierarchy**: Layered dark surfaces step gently (`#0e0f10` -> `#121315` -> `#17181a` -> `#1f2124` -> `#27292d`) separated by hairline `1px` warm borders (`rgba(243, 241, 236, 0.09)` and `rgba(243, 241, 236, 0.16)`).
-- **Warm Ink**: Primary ink (`#f3f1ec`), secondary ink (`#b6b1a7`), and muted metadata (`#938e85`) avoid sterile blue-grey casts.
-- **Terracotta Accent**: `#e8642c` anchors active nav indicators, focus timer ring progress, and baseline lock pins; `#c24414` provides >= 4.5:1 WCAG AA contrast for white-label BLE pairing CTAs (`#f28b5e` for dark-ground accent labels).
-- **Hardware-Truth Semantics**: Green (`#30b37b`, GPIO 26), Blue (`#4f8cf6`, GPIO 25), Red (`#e5484d`, GPIO 33, with `#b92b30` solid alert surfaces for >= 4.5:1 contrast), and Amber (`#d9822b`) map strictly to physical ESP32 LEDs, PIR states, and 5-second calibration feedback.
+- **Warm Stone Paper Ramp**: Tactile `#f3f0e8` dotted field ground paired with crisp `#faf8f3` instrument cards, `#ebe6db` student status strip, and `#eae5da` / `#e5e0d4` inset control wells.
+- **Carbon Ink & Hairlines**: Primary ink `#161615`, secondary ink `#4e4b45`, muted metadata `#6b665d`, and subtle stone borders `#ddd7cb` / `#cec7b9`.
+- **Braun Vermilion Accent**: `#e8562a` drives the vernier countdown ticks, active baseline lock marker, and brand status dot; `#d14217` provides >= 4.5:1 AA contrast for white-label buttons (`#b93b14` for light-ground links and active labels).
+- **Hardware-Truth LED Semantics**: High-contrast pastel pill surfaces with dark accessible inks for Green 26 (`#dfefe6` / `#145536`), Blue 25 (`#e1eaf9` / `#1b4394`), Red 33 (`#fce7e6` / `#991f22`), and Amber (`#fbf0dd` / `#7a4307`).
 
 ## Typography
 
-- Uses native platform system typography (`-apple-system`, `SF Pro Text`, `Segoe UI`, `system-ui`) so zero external font CDN calls are needed on SoftAP or offline WebViews.
-- Focus countdown (`#timerDisplay`) renders at `3.25rem` (`font-weight: 600`, `tabular-nums`) inside a clean geometric stroke ring.
-- Ultrasonic distances, countdown presets, pin labels, and scale ticks enforce `tabular-nums` alignment.
-- All interactive UI text enforces an `11px` minimum floor and body copy stays `>= 12px`.
+- Native platform sans stack (`-apple-system`, `SF Pro Text`, `Segoe UI`, `system-ui`) keeps offline SoftAP and WebView startup instant.
+- Countdown timer `#timerDisplay` renders at `3.25rem` (`font-weight: 700`, `letter-spacing: -0.04em`, `tabular-nums`).
+- Minimum body and telemetry copy stays `>= 12px` across mobile viewports.
 
-## Layout
+## Signature Components
 
-- **Mobile (`< 768px`)**: Fullscreen edge-to-edge native shell (`100dvh`) matching iOS/Android safe-area insets (`--sat`, `--sab`, `#0e0f10` native backgrounds) with fixed top status bar, active student strip, scrollable tab content, and fixed 4-tab bottom navigation (`#bottomNavBar`).
-- **Desktop (`>= 768px`)**: Centered two-column workspace framing the `412px` companion phone shell alongside the `430px` PC Hardware Simulator (`#pcSimulator`) showing physical GPIO 13/14 ultrasonic transducers, GPIO 27 PIR dome, and 3 discrete neck LEDs.
-
-## Elevation & Depth
-
-- Relies on tonal surface stepping and `1px` hairlines (`--hairline` / `--hairline-strong`) rather than frosted glass backdrop blurs or neon glows.
-- Tactile press response uses crisp `150ms cubic-bezier(0.23, 1, 0.32, 1)` scale feedback (`0.975`) with zero continuous decorative `animate-pulse` or `animate-bounce` loops.
-
-## Shapes
-
-- Containers use subtle architectural radii (`6px` badges, `10px` inputs, `12px` controls, `14px` cards, `32px` desktop phone bezel).
-- The calibration track (`#distanceRulerCard`) uses a flush horizontal bar (`28px` height, `8px` radius) separating slouch danger (`< minDist`), active safe zone, terracotta `lockedBaselineMarker`, and live sensor cursor.
-
-## Components
-
-- **Precision Timer Card**: Single-stroke SVG ring (`#timerRing`), proportional `tabular-nums` display, Study/Break segmented control, and off-white `Start Session` primary button (`#f3f1ec` on `#0e0f10`).
-- **Desk Calibration Distance Ruler (`#distanceRulerCard`)**: Linear `10cm`–`160cm` scale rendering real-time HC-SR04 distance, slouch warning boundary (`< minDist`), 5-second calibration state, and locked baseline pin (`Lock XXcm`), paired with a ruled 3-cell telemetry footer (`Today`, `Presence`, `Focus audio`).
-- **Bottom Toast Banner (`#toastBanner`)**: Appears cleanly above `#bottomNavBar` without obstructing the active student strip or top hardware status pills.
-
-## Do's and Don'ts
-
-- **Do** keep all styling, SVG masks, and scripts offline-contained inside `index.html` and mirrored via `ios/build-and-install.sh` and `android/build-apk.sh`.
-- **Do** maintain exact DOM IDs (`#deviceConnectModal`, `#timerStatusLabel`, `#connText`, `#activeName`, `#distanceRulerCard`, `#pcSimulator`) required by native bridges and `scripts/verify_studysense.mjs`.
-- **Don't** introduce purple/indigo/cyan AI gradients, frosted glass blur cards, decorative pulse animations, exclamation-mark toast/alert copy, or uncompiled Tailwind utility classes.
+- **Braun 28-Tick Vernier Timer (`#timerTickBar`)**: Steps monotonically left-to-right during active focus/break sessions while keeping the hidden `#timerRing` state synchronized.
+- **Desk Calibration Distance Ruler (`#distanceRulerCard`)**: Linear `10cm–100cm` slotted track with red slouch hazard (`< minDist`), green posture zone, vermilion `lockedBaselineMarker`, carbon caliper needle (`#liveDistanceCursor`), and a 3-cell daily telemetry footer (`Studied today`, `Presence`, `Rain audio`).
+- **Tactile App Icon (`icon.svg`)**: Matte Warm Stone ground, calibrated Carbon lens ring, StudySense Vermilion aperture ring, and forest status pip.

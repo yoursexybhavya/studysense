@@ -58,12 +58,12 @@ struct WebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.uiDelegate = context.coordinator
         context.coordinator.bleBridge.webView = webView
-        webView.backgroundColor = UIColor(red: 14 / 255, green: 15 / 255, blue: 16 / 255, alpha: 1)
+        webView.backgroundColor = UIColor(red: 243 / 255, green: 240 / 255, blue: 232 / 255, alpha: 1)
         webView.isOpaque = false
-        webView.scrollView.backgroundColor = UIColor(red: 14 / 255, green: 15 / 255, blue: 16 / 255, alpha: 1)
+        webView.scrollView.backgroundColor = UIColor(red: 243 / 255, green: 240 / 255, blue: 232 / 255, alpha: 1)
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "StudySense-iOS/1.3.1 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+        webView.customUserAgent = "StudySense-iOS/1.4.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
 
         // Strictly locate and load local bundled index.html
         let localUrl: URL? = Bundle.main.url(forResource: "index", withExtension: "html")
@@ -73,7 +73,7 @@ struct WebView: UIViewRepresentable {
             print("📱 StudySense: Loading local bundled app from \(url.path)")
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         } else {
-            let errorHtml = "<html><body style='background:#0b0f19;color:white;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;'><h2>Error: index.html missing from bundle</h2></body></html>"
+            let errorHtml = "<html><body style='background:#f3f0e8;color:#161615;display:flex;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;'><h2>Error: index.html missing from bundle</h2></body></html>"
             webView.loadHTMLString(errorHtml, baseURL: nil)
         }
 

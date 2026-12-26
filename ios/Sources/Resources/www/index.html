@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0e0f10">
+  <meta name="theme-color" content="#f3f0e8">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>StudySense — Desk Focus & Posture Monitor</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>StudySense — Desk Focus &amp; Posture Monitor</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
@@ -17,23 +17,40 @@
     :root {
       --sat: env(safe-area-inset-top, 0px);
       --sab: env(safe-area-inset-bottom, 0px);
-      --bg-void: #0e0f10;
-      --bg-shell: #121315;
-      --bg-card: #17181a;
-      --bg-raised: #1f2124;
-      --bg-hover: #27292d;
-      --hairline: rgba(243, 241, 236, 0.09);
-      --hairline-strong: rgba(243, 241, 236, 0.16);
-      --text-primary: #f3f1ec;
-      --text-secondary: #b6b1a7;
-      --text-muted: #938e85;
-      --accent: #e8642c;
-      --accent-soft: rgba(232, 100, 44, 0.14);
-      --accent-border: rgba(232, 100, 44, 0.36);
-      --led-green: #30b37b;
-      --led-blue: #4f8cf6;
-      --led-red: #e5484d;
-      --led-amber: #d9822b;
+      --bg-void: #dad5cb;
+      --bg-shell: #f3f0e8;
+      --bg-card: #faf8f3;
+      --bg-raised: #eae5da;
+      --bg-track-well: #e5e0d4;
+      --bg-hover: #e1dbd0;
+      --bg-carbon: #161615;
+      --hairline: #ddd7cb;
+      --hairline-strong: #cec7b9;
+      --text-primary: #161615;
+      --text-secondary: #4e4b45;
+      --text-muted: #6b665d;
+      --accent: #e8562a;
+      --accent-cta: #d14217;
+      --accent-cta-hover: #bd3810;
+      --accent-ink: #b93b14;
+      --accent-soft: #faeae4;
+      --accent-border: rgba(209, 66, 23, 0.42);
+      --led-green: #1f8a58;
+      --led-green-bg: #dfefe6;
+      --led-green-border: #207d52;
+      --led-green-ink: #145536;
+      --led-blue: #2e6be6;
+      --led-blue-bg: #e1eaf9;
+      --led-blue-border: #2b61cf;
+      --led-blue-ink: #1b4394;
+      --led-red: #c83e3e;
+      --led-red-bg: #fce7e6;
+      --led-red-border: #c83e3e;
+      --led-red-ink: #991f22;
+      --led-amber: #b96a12;
+      --led-amber-bg: #fbf0dd;
+      --led-amber-border: #c2761d;
+      --led-amber-ink: #7a4307;
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     }
 
@@ -43,8 +60,8 @@
     }
 
     ::selection {
-      background: rgba(232, 100, 44, 0.28);
-      color: #f3f1ec;
+      background: rgba(232, 86, 42, 0.22);
+      color: #161615;
     }
 
     html, body {
@@ -55,9 +72,9 @@
       padding: 0;
       overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-      background-color: var(--bg-void);
+      background-color: var(--bg-shell);
       color: var(--text-primary);
-      caret-color: var(--accent);
+      caret-color: var(--accent-cta);
       user-select: none;
       -webkit-user-select: none;
       position: fixed;
@@ -66,13 +83,13 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    input, textarea {
+    input, textarea, select {
       user-select: text;
       -webkit-user-select: text;
     }
 
-    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
-      outline: 2px solid var(--accent);
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent-cta);
       outline-offset: 2px;
     }
 
@@ -81,18 +98,22 @@
       animation: none !important;
     }
 
-    /* Matte Structural Surfaces */
+    /* Braun Warm Stone Textured Surface */
+    .ss-dot-field {
+      background-color: var(--bg-shell);
+      background-image: radial-gradient(rgba(22, 22, 21, 0.045) 1px, transparent 0);
+      background-size: 12px 12px;
+    }
+
+    /* Warm Paper Structural Cards */
     .glass-card, .ss-card {
       background-color: var(--bg-card);
       border: 1px solid var(--hairline);
       border-radius: 0.875rem;
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
     }
 
     .ss-raised {
       background-color: var(--bg-raised);
-      border: 1px solid var(--hairline);
     }
 
     .ss-press {
@@ -103,30 +124,30 @@
     }
 
     .ss-btn-primary {
-      background-color: var(--text-primary);
-      color: var(--bg-void);
-      border: 1px solid rgba(255, 255, 255, 0.25);
+      background-color: var(--bg-carbon);
+      color: #f3f0e8;
+      border: 1px solid #161615;
       font-weight: 600;
-      border-radius: 0.75rem;
+      border-radius: 0.625rem;
       transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out);
     }
     .ss-btn-primary:hover {
-      background-color: #ffffff;
+      background-color: #2b2a27;
     }
     .ss-btn-primary:active {
       transform: scale(0.975);
     }
 
     .ss-btn-accent {
-      background-color: #c24414;
+      background-color: var(--accent-cta);
       color: #ffffff;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(0, 0, 0, 0.08);
       font-weight: 600;
-      border-radius: 0.75rem;
+      border-radius: 0.625rem;
       transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out);
     }
     .ss-btn-accent:hover {
-      background-color: #b03c10;
+      background-color: var(--accent-cta-hover);
     }
     .ss-btn-accent:active {
       transform: scale(0.975);
@@ -136,8 +157,8 @@
       background-color: var(--bg-raised);
       color: var(--text-primary);
       border: 1px solid var(--hairline-strong);
-      font-weight: 500;
-      border-radius: 0.75rem;
+      font-weight: 600;
+      border-radius: 0.625rem;
       transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
     }
     .ss-btn-secondary:hover {
@@ -148,7 +169,7 @@
     }
 
     .ss-input {
-      background-color: var(--bg-void);
+      background-color: var(--bg-card);
       color: var(--text-primary);
       border: 1px solid var(--hairline-strong);
       border-radius: 0.625rem;
@@ -156,7 +177,7 @@
     }
     .ss-input:focus {
       outline: none;
-      border-color: var(--accent);
+      border-color: var(--accent-cta);
     }
     .ss-input::placeholder {
       color: var(--text-muted);
@@ -166,14 +187,14 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* Tactile Range Slider */
+    /* Tactile Instrument Sliders */
     input[type="range"].ss-range {
       -webkit-appearance: none;
       appearance: none;
       width: 100%;
       height: 22px;
       background: transparent;
-      accent-color: var(--accent);
+      accent-color: var(--accent-cta);
       cursor: pointer;
     }
     input[type="range"].ss-range:disabled {
@@ -181,46 +202,64 @@
       cursor: default;
     }
     input[type="range"].ss-range::-webkit-slider-runnable-track {
-      height: 4px;
+      height: 5px;
       border-radius: 9999px;
-      background: #2b2e33;
+      background: #dbd5c7;
     }
     input[type="range"].ss-range::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
       width: 18px;
       height: 18px;
-      margin-top: -7px;
+      margin-top: -6.5px;
       border-radius: 9999px;
-      background: var(--text-primary);
-      border: 2px solid var(--bg-void);
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+      background: var(--bg-carbon);
+      border: 2px solid var(--bg-card);
+      box-shadow: 0 1px 4px rgba(22, 22, 21, 0.25);
       transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
     }
     input[type="range"].ss-range:not(:disabled):active::-webkit-slider-thumb {
       transform: scale(1.1);
-      background: var(--accent);
+      background: var(--accent-cta);
     }
 
     /* Custom Scrollbar */
     ::-webkit-scrollbar { width: 4px; height: 4px; }
-    ::-webkit-scrollbar-track { background: var(--bg-void); }
-    ::-webkit-scrollbar-thumb { background: #2c2f34; border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: var(--bg-shell); }
+    ::-webkit-scrollbar-thumb { background: #c5beb0; border-radius: 9999px; }
 
-    /* Circular Timer SVG Animation */
-    .timer-circle {
-      transition: stroke-dashoffset 0.45s var(--ease-out), stroke 0.25s var(--ease-out);
-      transform: rotate(-90deg);
-      transform-origin: 50% 50%;
+    /* Tactile 28-Tick Vernier Progress Bar */
+    .ss-tick-bar {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 22px;
+      width: 100%;
+    }
+    .ss-tick {
+      flex: 1 1 0%;
+      height: 9px;
+      border-radius: 1.5px;
+      background-color: #dad4c7;
+      transition: background-color 180ms var(--ease-out);
+    }
+    .ss-tick.tall {
+      height: 17px;
+    }
+    .ss-tick.on {
+      background-color: var(--accent);
+    }
+    .ss-tick.on-break {
+      background-color: var(--led-green);
     }
 
     /* Signature Desk Calibration Distance Ruler */
     .ss-ruler-track {
       position: relative;
-      height: 28px;
-      border-radius: 0.5rem;
-      background-color: var(--bg-void);
-      border: 1px solid var(--hairline-strong);
+      height: 24px;
+      border-radius: 0.4375rem;
+      background-color: #eae5da;
+      border: 1px solid #cfc9bc;
       overflow: hidden;
     }
     .ss-ruler-slouch {
@@ -228,46 +267,47 @@
       top: 0;
       bottom: 0;
       left: 0;
-      background-color: rgba(229, 72, 77, 0.16);
-      border-right: 1px dashed rgba(229, 72, 77, 0.55);
+      background-color: rgba(200, 62, 62, 0.18);
+      border-right: 2px dashed #c83e3e;
       transition: width 220ms var(--ease-out);
     }
     .ss-ruler-band {
       position: absolute;
       top: 0;
       bottom: 0;
-      background-color: rgba(48, 179, 123, 0.14);
-      border-left: 1px solid rgba(48, 179, 123, 0.35);
-      border-right: 1px solid rgba(48, 179, 123, 0.35);
+      background-color: rgba(31, 138, 88, 0.18);
+      border-left: 1px solid rgba(31, 138, 88, 0.35);
+      border-right: 1px solid rgba(31, 138, 88, 0.35);
       transition: left 220ms var(--ease-out), width 220ms var(--ease-out);
     }
     .ss-ruler-baseline {
       position: absolute;
       top: 2px;
       bottom: 2px;
-      width: 2px;
+      width: 3px;
+      border-radius: 1px;
       background-color: var(--accent);
       transform: translateX(-50%);
       transition: left 220ms var(--ease-out), opacity 180ms var(--ease-out);
     }
     .ss-ruler-cursor {
       position: absolute;
-      top: 50%;
+      top: 3px;
+      bottom: 3px;
       width: 10px;
-      height: 18px;
       border-radius: 3px;
-      background-color: var(--text-primary);
-      border: 1.5px solid var(--bg-void);
-      transform: translate(-50%, -50%);
+      background-color: var(--bg-carbon);
+      border: 1.5px solid var(--bg-card);
+      transform: translateX(-50%);
       transition: left 240ms var(--ease-out), background-color 180ms var(--ease-out);
       z-index: 3;
     }
 
     /* Safe Area Insets */
-    .pt-safe { padding-top: max(var(--sat), 12px); }
-    .pb-safe { padding-bottom: max(var(--sab), 12px); }
+    .pt-safe { padding-top: max(var(--sat), 10px); }
+    .pb-safe { padding-bottom: max(var(--sab), 10px); }
 
-    /* Structural Fallbacks */
+    /* Structural Layout */
     .hidden { display: none !important; }
     #mainWrapper {
       width: 100%;
@@ -281,11 +321,12 @@
       overflow: hidden;
       position: relative;
       background-color: var(--bg-shell);
+      background-image: radial-gradient(rgba(22, 22, 21, 0.045) 1px, transparent 0);
+      background-size: 12px 12px;
     }
 
     #deviceConnectModal,
-    #firstTimeSetupModal,
-    #addProfileModal {
+    #firstTimeSetupModal {
       position: fixed;
       inset: 0;
       z-index: 60;
@@ -294,10 +335,23 @@
       align-items: center;
       padding: 1rem;
       overflow-y: auto;
-      background-color: var(--bg-void);
+      background-color: var(--bg-shell);
+      background-image: radial-gradient(rgba(22, 22, 21, 0.045) 1px, transparent 0);
+      background-size: 12px 12px;
     }
     #deviceConnectModal { z-index: 65; }
-    #firstTimeSetupModal, #addProfileModal { z-index: 68; }
+    #firstTimeSetupModal { z-index: 68; }
+    #addProfileModal {
+      position: fixed;
+      inset: 0;
+      z-index: 68;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      overflow-y: auto;
+      background-color: rgba(22, 22, 21, 0.44);
+    }
     #confirmModal {
       position: fixed;
       inset: 0;
@@ -307,7 +361,7 @@
       justify-content: center;
       padding: 1rem;
       overflow-y: auto;
-      background-color: rgba(14, 15, 16, 0.86);
+      background-color: rgba(22, 22, 21, 0.48);
     }
     #deviceConnectModal > div,
     #firstTimeSetupModal > div,
@@ -327,6 +381,7 @@
       border: 1px solid var(--hairline-strong);
       border-radius: 1rem;
       padding: 1.25rem;
+      box-shadow: 0 18px 40px rgba(22, 22, 21, 0.22);
     }
     #ftuxRestoreBox {
       display: flex;
@@ -337,12 +392,12 @@
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      background-color: #1f2124;
-      color: var(--text-primary);
-      border: 1px solid var(--hairline-strong);
-      border-radius: 0.75rem;
-      padding: 0.6rem 0.9rem;
-      margin: 0.55rem 1rem 0;
+      background-color: var(--bg-carbon);
+      color: #f3f0e8;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 0.625rem;
+      padding: 0.55rem 0.85rem;
+      margin: 0.45rem 1rem 0;
       flex-shrink: 0;
       position: relative;
       z-index: 80;
@@ -353,16 +408,16 @@
       left: 1rem;
       right: 1rem;
       margin: 0;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 8px 24px rgba(22, 22, 21, 0.28);
     }
     #alertBanner {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0.65rem 1rem;
-      background-color: #b92c34;
+      padding: 0.55rem 1rem;
+      background-color: #b92b30;
       color: #ffffff;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.12);
     }
 
     /* Fixed Bottom Navigation Dock (Mobile Fullscreen Lock) */
@@ -376,10 +431,10 @@
       right: 0;
       width: 100%;
       z-index: 50;
-      height: calc(3.85rem + max(var(--sab), 10px));
-      padding-top: 0.25rem;
+      height: calc(3.95rem + max(var(--sab), 10px));
+      padding-top: 0.5rem;
       padding-bottom: max(var(--sab), 10px);
-      background-color: var(--bg-shell);
+      background-color: var(--bg-card);
       border-top: 1px solid var(--hairline);
     }
     #bottomNavBar button {
@@ -393,8 +448,8 @@
       min-height: 0;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      margin-bottom: calc(3.85rem + max(var(--sab), 10px));
-      padding-bottom: 1.25rem;
+      margin-bottom: calc(3.95rem + max(var(--sab), 10px));
+      padding-bottom: 1rem;
     }
 
     /* Desktop Showcase Wrapper: Phone Shell + Side-by-Side PC Hardware Simulator */
@@ -407,6 +462,7 @@
         height: auto;
         min-height: 100vh;
         overflow-y: auto;
+        background-color: var(--bg-void);
       }
       body {
         display: flex;
@@ -430,9 +486,7 @@
         height: min(850px, calc(100vh - 3rem));
         border-radius: 2rem;
         flex-shrink: 0;
-        background-color: var(--bg-shell);
-        border: 1px solid var(--hairline-strong);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+        border: 1px solid #c5beb0;
       }
       #deviceConnectModal,
       #firstTimeSetupModal,
@@ -449,12 +503,13 @@
       }
       #bottomNavBar {
         position: relative;
-        height: 4.1rem;
+        height: 4.25rem;
+        padding-top: 0.5rem;
         padding-bottom: 0.35rem;
       }
       #mainScrollContainer {
         margin-bottom: 0;
-        padding-bottom: 1.25rem;
+        padding-bottom: 1rem;
       }
       #pcSimulator {
         display: flex;
@@ -463,15 +518,14 @@
         max-width: 430px;
         flex-shrink: 0;
         background-color: var(--bg-card);
-        border: 1px solid var(--hairline-strong);
+        border: 1px solid #c5beb0;
         border-radius: 1.5rem;
         padding: 1.5rem;
         gap: 1.25rem;
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
       }
     }
 
-    /* Structural & Compiled Utility Supplement */
+    /* Structural & Toggle Overrides */
     .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .items-baseline { align-items: baseline; }
     .min-w-0 { min-width: 0px; }
@@ -496,8 +550,9 @@
     .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .min-h-\[44px\] { min-height: 44px; }
     .h-12 { height: 3rem; }
-    .peer:checked ~ .peer-checked\:bg-amber-600 { background-color: #d9822b !important; }
-    .peer:checked ~ .peer-checked\:bg-emerald-600 { background-color: #30b37b !important; }
+    .peer:checked ~ .peer-checked\:bg-amber-600 { background-color: #d14217 !important; }
+    .peer:checked ~ .peer-checked\:bg-emerald-600 { background-color: #1f8a58 !important; }
+    .ss-switch-track { background-color: #cbc4b6; }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -513,25 +568,25 @@
 
   <!-- ================= DEVICE CONNECTION GATE MODAL ================= -->
   <div id="deviceConnectModal" class="fixed md:absolute flex flex-col items-center p-5 text-center overflow-y-auto">
-    <div class="w-full max-w-sm space-y-5 my-auto">
+    <div class="w-full max-w-sm space-y-4 my-auto">
       <div class="flex flex-col items-center gap-3">
-        <!-- Custom Matte StudySense 3D Pod Monogram -->
-        <div class="w-12 h-12 rounded-xl flex items-center justify-center" style="background:#17181a;border:1px solid rgba(243,241,236,0.14);">
-          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-            <circle cx="14" cy="14" r="10.5" stroke="#f3f1ec" stroke-width="1.5" opacity="0.88" />
-            <circle cx="14" cy="14" r="6" stroke="#e8642c" stroke-width="2" />
-            <circle cx="14" cy="14" r="2" fill="#f3f1ec" />
+        <!-- Braun StudySense Concentric Sensor Emblem -->
+        <div class="w-14 h-14 rounded-2xl flex items-center justify-center" style="background:var(--bg-card);border:1px solid var(--hairline-strong);">
+          <svg width="32" height="32" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <circle cx="14" cy="14" r="11" fill="#161615" />
+            <circle cx="14" cy="14" r="6.5" stroke="#e8562a" stroke-width="2.2" />
+            <circle cx="14" cy="14" r="2.2" fill="#faf8f3" />
           </svg>
         </div>
 
         <div class="space-y-1.5">
-          <div id="connectGateBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium" style="background:#17181a;border:1px solid rgba(79,140,246,0.35);color:#9cc0ff;">
-            <span class="w-2 h-2 rounded-full" style="background:#4f8cf6;"></span>
-            <span>Blue LED standby · Not connected</span>
+          <div id="connectGateBadge" class="inline-flex items-center gap-2 px-3 py-1 rounded-md text-xs font-medium" style="background:var(--led-blue-bg);border:1px solid var(--led-blue-border);color:var(--led-blue-ink);">
+            <span class="w-2 h-2 rounded-full" style="background:var(--led-blue);"></span>
+            <span>Stand in standby · Ready to pair</span>
           </div>
-          <h2 class="text-xl font-semibold tracking-tight" style="color:var(--text-primary);">Connect to StudySense</h2>
+          <h2 class="text-xl font-bold tracking-tight" style="color:var(--text-primary);">Connect your StudySense stand</h2>
           <p class="text-xs leading-relaxed" style="color:var(--text-secondary);">
-            Student profiles stay private on your ESP32 stand until paired over Bluetooth or local Wi-Fi.
+            Your focus timer and posture profile stay saved directly on your desk stand.
           </p>
         </div>
       </div>
@@ -545,19 +600,19 @@
       <!-- Auto-revealed Guided Steps -->
       <div id="connectGuideSteps" class="hidden ss-card p-4 space-y-3 text-left">
         <div class="flex items-start gap-3">
-          <span class="w-6 h-6 rounded-md text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0" style="background:#1f2124;border:1px solid var(--hairline-strong);color:var(--text-primary);">1</span>
+          <span class="w-6 h-6 rounded-md text-xs font-bold tabular-nums flex items-center justify-center shrink-0" style="background:var(--bg-raised);color:var(--text-primary);">1</span>
           <div class="text-xs leading-snug">
-            <p class="font-medium" style="color:var(--text-primary);">Power on ESP32 module</p>
-            <p class="mt-0.5" style="color:var(--text-muted);">Verify the Blue standby LED glows steadily on the stand neck.</p>
+            <p class="font-semibold" style="color:var(--text-primary);">Turn on your StudySense stand</p>
+            <p class="mt-0.5" style="color:var(--text-muted);">Check that the calm Blue standby light is glowing on the stand.</p>
           </div>
         </div>
 
-        <div class="flex items-start gap-3 pt-2" style="border-top:1px solid var(--hairline);">
-          <span class="w-6 h-6 rounded-md text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0" style="background:#1f2124;border:1px solid var(--hairline-strong);color:var(--text-primary);">2</span>
+        <div class="flex items-start gap-3 pt-3" style="border-top:1px solid var(--hairline);">
+          <span class="w-6 h-6 rounded-md text-xs font-bold tabular-nums flex items-center justify-center shrink-0" style="background:var(--bg-raised);color:var(--text-primary);">2</span>
           <div class="text-xs leading-snug flex-1 min-w-0 space-y-2">
             <div>
-              <p class="font-medium" style="color:var(--text-primary);">Pair Bluetooth or Wi-Fi AP</p>
-              <p class="mt-0.5" style="color:var(--text-muted);">Select BLE <code style="color:var(--text-secondary);">StudyMonitor</code> or join Wi-Fi <code style="color:var(--text-secondary);">StudyMonitor</code> (<code style="color:var(--text-secondary);">study1234</code>).</p>
+              <p class="font-semibold" style="color:var(--text-primary);">Pair via Bluetooth or local Wi-Fi</p>
+              <p class="mt-0.5" style="color:var(--text-muted);">Select <code class="font-mono font-semibold" style="color:var(--text-secondary);">StudyMonitor</code> over Bluetooth, or join Wi-Fi <code class="font-mono" style="color:var(--text-secondary);">StudyMonitor</code> (<code class="font-mono" style="color:var(--text-secondary);">study1234</code>).</p>
             </div>
             <div class="space-y-2">
               <button type="button" onclick="connectBLE()" class="ss-btn-accent w-full h-11 px-3 text-xs flex items-center justify-center gap-2">
@@ -571,29 +626,29 @@
                   Wi-Fi Connect
                 </button>
               </div>
-              <div id="httpsMixedContentNote" class="hidden p-3 rounded-lg text-xs space-y-1" style="background:rgba(217,130,43,0.12);border:1px solid rgba(217,130,43,0.35);color:#f3cf9c;">
-                <p><i class="fa-solid fa-shield-halved mr-1"></i> HTTPS blocks <code style="color:#ffffff;">http://192.168.4.1</code>. Use Bluetooth above, the mobile app, or open directly:</p>
-                <a href="http://192.168.4.1" target="_blank" rel="noopener" class="inline-flex items-center gap-1 underline font-medium" style="color:var(--text-primary);">
-                  Open http://192.168.4.1 <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i>
+              <div id="httpsMixedContentNote" class="hidden p-3 rounded-lg text-xs space-y-1" style="background:var(--led-amber-bg);color:var(--led-amber-ink);">
+                <p><i class="fa-solid fa-shield-halved mr-1"></i> Browser security blocks HTTP <code class="font-mono font-semibold">192.168.4.1</code> here. Use Bluetooth above, the mobile app, or open directly:</p>
+                <a href="http://192.168.4.1" target="_blank" rel="noopener" class="inline-flex items-center gap-1 underline font-semibold" style="color:var(--text-primary);">
+                  Open http://192.168.4.1 <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
                 </a>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="flex items-start gap-3 pt-2" style="border-top:1px solid var(--hairline);">
-          <span class="w-6 h-6 rounded-md text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0" style="background:#1f2124;border:1px solid var(--hairline-strong);color:var(--text-primary);">3</span>
+        <div class="flex items-start gap-3 pt-3" style="border-top:1px solid var(--hairline);">
+          <span class="w-6 h-6 rounded-md text-xs font-bold tabular-nums flex items-center justify-center shrink-0" style="background:var(--bg-raised);color:var(--text-primary);">3</span>
           <div class="text-xs leading-snug">
-            <p class="font-medium" style="color:var(--text-primary);">Sync hardware profile</p>
-            <p class="mt-0.5" style="color:var(--text-muted);">Blue LED flickers 3x on link. Stored profiles load automatically.</p>
+            <p class="font-semibold" style="color:var(--text-primary);">Profile syncs automatically</p>
+            <p class="mt-0.5" style="color:var(--text-muted);">The Blue light flashes 3 times once paired and loads your saved profile.</p>
           </div>
         </div>
 
-        <p id="connectGateLog" class="text-xs font-mono pt-2" style="border-top:1px solid var(--hairline);color:var(--text-secondary);">Ready to pair with StudyMonitor.</p>
+        <p id="connectGateLog" class="text-xs font-mono pt-3" style="border-top:1px solid var(--hairline);color:var(--text-secondary);">Ready to pair with StudyMonitor.</p>
       </div>
 
       <div id="desktopPreviewWrap" class="pt-1">
-        <button id="desktopPreviewBtn" type="button" onclick="enterDesktopPreviewMode()" class="text-xs underline ss-press" style="color:var(--text-muted);">
+        <button id="desktopPreviewBtn" type="button" onclick="enterDesktopPreviewMode()" class="text-xs underline font-medium ss-press" style="color:var(--text-secondary);">
           Preview on Desktop PC Simulator (No Hardware)
         </button>
       </div>
@@ -604,30 +659,30 @@
   <div id="firstTimeSetupModal" class="hidden fixed md:absolute flex flex-col items-center p-6 text-center overflow-y-auto">
     <div class="w-full max-w-sm space-y-5 my-auto">
       <div class="flex flex-col items-center gap-3">
-        <div class="w-14 h-14 rounded-xl flex items-center justify-center" style="background:#17181a;border:1px solid var(--hairline-strong);">
+        <div class="w-14 h-14 rounded-2xl flex items-center justify-center" style="background:var(--bg-card);border:1px solid var(--hairline-strong);">
           <svg width="30" height="30" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-            <circle cx="14" cy="14" r="10.5" stroke="#f3f1ec" stroke-width="1.5" />
-            <circle cx="14" cy="14" r="6" stroke="#e8642c" stroke-width="2" />
-            <circle cx="14" cy="14" r="2" fill="#f3f1ec" />
+            <circle cx="14" cy="14" r="11" fill="#161615" />
+            <circle cx="14" cy="14" r="6.5" stroke="#e8562a" stroke-width="2.2" />
+            <circle cx="14" cy="14" r="2.2" fill="#faf8f3" />
           </svg>
         </div>
         <div>
-          <h2 class="text-xl font-semibold tracking-tight" style="color:var(--text-primary);">Create student profile</h2>
-          <p class="text-xs mt-1 leading-relaxed" style="color:var(--text-secondary);">Configure your timer rhythm and minimum posture alert distance.</p>
+          <h2 class="text-xl font-bold tracking-tight" style="color:var(--text-primary);">Set up your desk profile</h2>
+          <p class="text-xs mt-1 leading-relaxed" style="color:var(--text-secondary);">Pick your comfortable study duration and healthy posture distance.</p>
         </div>
       </div>
 
       <div class="ss-card p-5 space-y-4 text-left">
         <div>
-          <label for="setupNameInput" class="block text-xs font-medium mb-1.5" style="color:var(--text-secondary);">Student name</label>
-          <input id="setupNameInput" type="text" maxlength="24" placeholder="Name"
+          <label for="setupNameInput" class="block text-xs font-semibold mb-1.5" style="color:var(--text-secondary);">Your name</label>
+          <input id="setupNameInput" type="text" maxlength="24" placeholder="Enter your name"
             class="ss-input w-full h-11 px-3.5 text-sm font-medium">
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="setupStudyMins" class="block text-xs font-medium mb-1.5" style="color:var(--text-secondary);">Study block</label>
-            <select id="setupStudyMins" class="ss-input w-full h-11 px-3 text-xs font-medium">
+            <label for="setupStudyMins" class="block text-xs font-semibold mb-1.5" style="color:var(--text-secondary);">Study block</label>
+            <select id="setupStudyMins" class="ss-input w-full h-11 px-3 text-xs font-semibold">
               <option value="20">20 mins</option>
               <option value="25" selected>25 mins</option>
               <option value="30">30 mins</option>
@@ -637,8 +692,8 @@
             </select>
           </div>
           <div>
-            <label for="setupBreakMins" class="block text-xs font-medium mb-1.5" style="color:var(--text-secondary);">Break length</label>
-            <select id="setupBreakMins" class="ss-input w-full h-11 px-3 text-xs font-medium">
+            <label for="setupBreakMins" class="block text-xs font-semibold mb-1.5" style="color:var(--text-secondary);">Break length</label>
+            <select id="setupBreakMins" class="ss-input w-full h-11 px-3 text-xs font-semibold">
               <option value="3">3 mins</option>
               <option value="5" selected>5 mins</option>
               <option value="10">10 mins</option>
@@ -648,23 +703,23 @@
         </div>
 
         <div>
-          <div class="flex items-center justify-between text-xs font-medium mb-1">
-            <span style="color:var(--text-secondary);">Posture alert threshold</span>
-            <span id="setupDistVal" class="font-mono tabular-nums font-semibold" style="color:var(--accent);">30 cm</span>
+          <div class="flex items-center justify-between text-xs font-semibold mb-1">
+            <span style="color:var(--text-secondary);">Safe posture distance</span>
+            <span id="setupDistVal" class="font-mono tabular-nums font-bold" style="color:var(--accent-ink);">30 cm</span>
           </div>
           <input id="setupMinDist" type="range" min="15" max="60" step="5" value="30" oninput="document.getElementById('setupDistVal').innerText = this.value + ' cm'" class="ss-range">
-          <p class="text-xs mt-1" style="color:var(--text-muted);">Stand alerts you if you lean closer than this limit.</p>
+          <p class="text-xs mt-1" style="color:var(--text-muted);">Gently warns you if you lean closer than this distance.</p>
         </div>
       </div>
 
-      <button id="setupGetStartedBtn" onclick="finishFirstTimeSetup()" class="ss-btn-primary w-full h-12 px-4 text-sm flex items-center justify-center gap-2">
-        <span>Save &amp; Start</span>
+      <button id="setupGetStartedBtn" onclick="finishFirstTimeSetup()" class="ss-btn-accent w-full h-12 px-4 text-sm flex items-center justify-center gap-2">
+        <span>Save &amp; Start Studying</span>
         <i class="fa-solid fa-arrow-right text-xs"></i>
       </button>
 
       <div>
-        <button type="button" onclick="toggleFtuxRestoreBox()" class="text-xs underline ss-press" style="color:var(--text-muted);">
-          Restore from Cloud Sync ID
+        <button type="button" onclick="toggleFtuxRestoreBox()" class="text-xs underline font-medium ss-press" style="color:var(--text-secondary);">
+          Already saved a profile? Restore from Cloud ID
         </button>
         <div id="ftuxRestoreBox" class="hidden mt-3 flex gap-2 min-w-0">
           <input id="ftuxSyncIdInput" type="text" maxlength="64" placeholder="Sync ID"
@@ -682,17 +737,17 @@
   <div id="addProfileModal" class="hidden fixed md:absolute inset-0 z-[68] flex items-center justify-center p-6">
     <div class="w-full max-w-sm space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="font-semibold text-base" style="color:var(--text-primary);">Add student profile</h3>
-        <button onclick="closeAddProfileModal()" class="w-9 h-9 rounded-lg flex items-center justify-center ss-press" style="color:var(--text-muted);">
-          <i class="fa-solid fa-xmark text-base"></i>
+        <h3 class="font-bold text-base" style="color:var(--text-primary);">Add student profile</h3>
+        <button onclick="closeAddProfileModal()" aria-label="Close" class="w-9 h-9 rounded-lg flex items-center justify-center ss-press" style="color:var(--text-muted);background:var(--bg-raised);">
+          <i class="fa-solid fa-xmark text-sm"></i>
         </button>
       </div>
       <input id="newProfileNameInput" type="text" maxlength="24" placeholder="Student name"
-        class="ss-input w-full h-11 px-3.5 text-sm"
+        class="ss-input w-full h-11 px-3.5 text-sm font-medium"
         onkeydown="if (event.key === 'Enter') confirmAddProfile()">
       <div class="flex gap-2 justify-end pt-1">
         <button onclick="closeAddProfileModal()" class="ss-btn-secondary h-10 px-4 text-xs">Cancel</button>
-        <button onclick="confirmAddProfile()" class="ss-btn-primary h-10 px-4 text-xs">Create profile</button>
+        <button onclick="confirmAddProfile()" class="ss-btn-accent h-10 px-4 text-xs">Create profile</button>
       </div>
     </div>
   </div>
@@ -701,11 +756,11 @@
   <div id="confirmModal" class="hidden fixed md:absolute inset-0 z-[75] flex items-center justify-center p-6">
     <div class="w-full max-w-sm space-y-4">
       <div class="flex items-start gap-3">
-        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background:rgba(229,72,77,0.14);border:1px solid rgba(229,72,77,0.35);color:#e5484d;">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background:var(--led-red-bg);border:1px solid var(--led-red-border);color:var(--led-red-ink);">
           <i class="fa-solid fa-triangle-exclamation text-sm"></i>
         </div>
         <div>
-          <h3 id="confirmModalTitle" class="font-semibold text-base" style="color:var(--text-primary);">Confirm action</h3>
+          <h3 id="confirmModalTitle" class="font-bold text-base" style="color:var(--text-primary);">Confirm action</h3>
           <p id="confirmModalMessage" class="text-xs mt-1 leading-relaxed" style="color:var(--text-secondary);">Are you sure?</p>
         </div>
       </div>
@@ -716,133 +771,141 @@
     </div>
   </div>
 
-  <!-- ================= TOP APP HEADER ================= -->
-  <header class="pt-safe px-4 pt-2.5 pb-2.5 flex items-center justify-between shrink-0 z-30" style="background:var(--bg-shell);border-bottom:1px solid var(--hairline);">
-    <div class="flex items-center gap-2.5 min-w-0">
-      <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:var(--bg-card);border:1px solid var(--hairline-strong);">
-        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-          <circle cx="14" cy="14" r="10.5" stroke="#f3f1ec" stroke-width="1.6" />
-          <circle cx="14" cy="14" r="5.5" stroke="#e8642c" stroke-width="2" />
-        </svg>
-      </div>
-      <div class="min-w-0">
-        <h1 class="font-semibold text-sm tracking-tight leading-none truncate" style="color:var(--text-primary);">StudySense</h1>
-        <span class="text-xs block truncate mt-0.5" style="color:var(--text-muted);">JIET IDEA Lab</span>
+  <!-- ================= TOP APP HEADER (BRAUN FIELD INSTRUMENT) ================= -->
+  <header class="pt-safe px-4 pb-3 flex items-center justify-between shrink-0 z-30" style="background:var(--bg-card);border-bottom:1px solid var(--hairline);">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:var(--accent);"></span>
+      <div class="min-w-0 flex items-baseline gap-1.5">
+        <h1 class="font-bold text-sm tracking-tight leading-none truncate" style="color:var(--text-primary);">StudySense</h1>
+        <span class="text-xs font-medium truncate" style="color:var(--text-muted);">IDEA Lab</span>
       </div>
     </div>
 
     <!-- Operating Mode & ESP32 Connection Status -->
-    <div class="flex items-center gap-2 shrink-0">
-      <button id="modeBadgeBtn" onclick="toggleOperatingMode()" class="h-8 px-2.5 rounded-md text-[11px] font-medium ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-primary);">
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="modeBadgeBtn" onclick="toggleOperatingMode()" class="h-8 px-2.5 rounded-md text-xs font-semibold ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-primary);">
         AUTO
       </button>
-      <button id="connBadge" onclick="switchTab('hardware')" class="cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-medium ss-press" style="background:var(--bg-card);border:1px solid var(--hairline-strong);color:var(--text-secondary);">
-        <span id="connDot" class="w-2 h-2 rounded-full" style="background:#4f8cf6;"></span>
+      <button id="connBadge" onclick="switchTab('hardware')" class="cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-semibold ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-secondary);">
+        <span id="connDot" class="w-2 h-2 rounded-full" style="background:var(--led-blue);"></span>
         <span id="connText">Not Connected</span>
       </button>
     </div>
   </header>
 
-  <!-- Active Student Strip -->
-  <div id="activeProfileStrip" class="px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-30" style="background:#141517;border-bottom:1px solid var(--hairline);">
-    <div class="flex items-center gap-2.5 min-w-0 flex-1">
-      <div id="activeAvatar" class="w-8 h-8 rounded-lg flex items-center justify-center font-semibold text-xs shrink-0" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-primary);">--</div>
-      <div class="min-w-0 flex-1">
-        <p class="text-[11px] leading-none" style="color:var(--text-muted);">Active student</p>
-        <p id="activeName" class="text-xs font-semibold mt-0.5 truncate" style="color:var(--text-primary);">Device Not Connected</p>
+  <!-- Active Student & Hardware Status Context Bar -->
+  <div id="activeProfileStrip" class="px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-30" style="background:#ebe6db;border-bottom:1px solid var(--hairline);">
+    <button type="button" onclick="switchTab('profiles')" class="flex items-center gap-2 min-w-0 flex-1 text-left ss-press">
+      <div id="activeAvatar" class="w-7 h-7 rounded-md flex items-center justify-center font-bold text-xs shrink-0" style="background:var(--bg-carbon);color:#f3f0e8;">--</div>
+      <div class="min-w-0 flex items-baseline gap-1.5">
+        <span id="activeName" class="text-xs font-semibold truncate" style="color:var(--text-primary);">Device Not Connected</span>
+        <span class="text-xs shrink-0 underline" style="color:var(--text-muted);">Switch</span>
       </div>
-    </div>
-    <div class="flex items-center gap-2 shrink-0">
-      <span id="ledStatusPill" class="px-2 py-1 rounded-md text-[11px] font-medium font-mono tabular-nums whitespace-nowrap" style="background:#161719;border:1px solid var(--hairline-strong);color:var(--text-secondary);">
+    </button>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span id="ledStatusPill" class="px-2 py-1 rounded-md text-xs font-semibold font-mono tabular-nums whitespace-nowrap" style="background:var(--led-blue-bg);border:1px solid var(--led-blue-border);color:var(--led-blue-ink);">
         ● BLUE LED
       </span>
-      <button onclick="switchTab('profiles')" class="h-8 px-2.5 rounded-md text-xs font-medium ss-press shrink-0" style="background:var(--bg-raised);border:1px solid var(--hairline);color:var(--text-primary);">
-        Switch
-      </button>
     </div>
   </div>
 
   <!-- Posture / Absence Alert Banner -->
-  <div id="alertBanner" class="hidden px-4 py-2.5 text-xs font-medium flex items-center justify-between shrink-0 z-30">
-    <span id="alertMessage" class="truncate mr-2"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i> Posture warning: Move back from desk</span>
-    <span id="alertDist" class="font-mono tabular-nums text-[11px] px-2 py-0.5 rounded shrink-0" style="background:rgba(0,0,0,0.28);">18 cm</span>
+  <div id="alertBanner" class="hidden px-4 py-2 text-xs font-semibold flex items-center justify-between shrink-0 z-30">
+    <span id="alertMessage" class="truncate mr-2"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i> Posture warning: Sit upright</span>
+    <span id="alertDist" class="font-mono tabular-nums text-xs px-2 py-0.5 rounded shrink-0" style="background:rgba(22,22,21,0.35);color:#ffffff;">18 cm</span>
   </div>
 
   <!-- Non-Overlapping Toast Notification -->
   <div id="toastBanner" class="hidden pointer-events-none text-xs font-medium flex items-center gap-2">
-    <i id="toastIcon" class="fa-solid fa-circle-check shrink-0" style="color:var(--led-green);"></i>
+    <i id="toastIcon" class="fa-solid fa-circle-check shrink-0" style="color:#4cd395;"></i>
     <span id="toastText" class="truncate">Saved</span>
   </div>
 
   <!-- ================= MAIN SCROLLABLE CONTENT ================= -->
-  <main id="mainScrollContainer" class="px-4 pt-3 space-y-3">
+  <main id="mainScrollContainer" class="px-4 pt-3 space-y-2.5">
 
     <!-- TAB 1: DASHBOARD -->
-    <section id="tab-home" class="space-y-3">
-      <!-- Mode Segmented Control -->
-      <div class="flex p-1 rounded-xl" style="background:var(--bg-card);border:1px solid var(--hairline);">
-        <button id="modeStudyBtn" onclick="setTimerMode('study', true)" class="flex-1 h-9 text-xs font-medium rounded-lg ss-press flex items-center justify-center gap-1.5" style="background:var(--bg-raised);color:var(--text-primary);border:1px solid var(--hairline-strong);">
-          <i class="fa-solid fa-book-open text-[11px]"></i>
+    <section id="tab-home" class="space-y-2.5">
+      <!-- Mode Switch -->
+      <div class="grid grid-cols-2 p-1 rounded-xl gap-1" style="background:var(--bg-track-well);">
+        <button id="modeStudyBtn" onclick="setTimerMode('study', true)" class="h-9 text-xs font-semibold rounded-lg ss-press flex items-center justify-center gap-1.5" style="background:var(--bg-carbon);color:#f3f0e8;">
+          <i class="fa-solid fa-book-open text-xs"></i>
           <span>Study Mode</span>
         </button>
-        <button id="modeBreakBtn" onclick="setTimerMode('break', true)" class="flex-1 h-9 text-xs font-medium rounded-lg ss-press flex items-center justify-center gap-1.5" style="background:transparent;color:var(--text-muted);border:1px solid transparent;">
-          <i class="fa-solid fa-mug-hot text-[11px]"></i>
+        <button id="modeBreakBtn" onclick="setTimerMode('break', true)" class="h-9 text-xs font-semibold rounded-lg ss-press flex items-center justify-center gap-1.5" style="background:transparent;color:var(--text-secondary);">
+          <i class="fa-solid fa-mug-hot text-xs"></i>
           <span>Break Mode</span>
         </button>
       </div>
 
-      <!-- Precision Timer Centerpiece -->
-      <div class="ss-card px-4 py-3.5 flex flex-col items-center">
-        <div class="relative flex items-center justify-center" style="width:168px;height:168px;">
-          <svg class="w-full h-full transform -rotate-90" viewBox="0 0 200 200">
-            <circle cx="100" cy="100" r="86" stroke="rgba(243,241,236,0.085)" stroke-width="3" fill="transparent" />
-            <circle id="timerRing" cx="100" cy="100" r="86" stroke="#e8642c" stroke-width="4" stroke-linecap="round" class="timer-circle" fill="transparent" stroke-dasharray="540.35" stroke-dashoffset="0" />
-          </svg>
-          <div class="absolute flex flex-col items-center text-center px-3">
-            <span id="timerStatusLabel" class="text-[11px] font-medium mb-0.5" style="color:var(--accent);">READY TO FOCUS</span>
-            <span id="timerDisplay" class="tabular-nums font-semibold tracking-tight" style="font-size:2.75rem;line-height:1;color:var(--text-primary);">25:00</span>
-            <span id="targetGoalText" class="text-[11px] mt-1.5" style="color:var(--text-muted);"><i class="fa-regular fa-bell mr-1"></i> Break every 25m</span>
-          </div>
+      <!-- Hero Timer Instrument Panel -->
+      <div class="ss-card px-4 py-3.5 space-y-2.5">
+        <div class="flex items-baseline justify-between gap-2">
+          <span id="timerStatusLabel" class="text-xs font-bold tracking-wider uppercase" style="color:var(--accent-ink);">READY TO FOCUS</span>
+          <span id="targetGoalText" class="text-xs font-medium tabular-nums truncate" style="color:var(--text-muted);">Break every 25m · Straight Lock</span>
         </div>
 
-        <!-- Timer Action Bar -->
-        <div class="flex items-center gap-2.5 w-full mt-3">
+        <div class="flex items-center justify-between gap-3">
+          <span id="timerDisplay" class="tabular-nums font-bold tracking-tight" style="font-size:3.25rem;line-height:0.96;letter-spacing:-0.04em;color:var(--text-primary);">25:00</span>
+          <button id="homeSyncBtn" onclick="syncToCloud(false)" title="Save Cloud Backup" aria-label="Save Cloud Backup" class="ss-btn-secondary h-9 px-2.5 text-xs flex items-center gap-1.5 shrink-0">
+            <i class="fa-solid fa-cloud-arrow-up text-xs"></i>
+            <span>Backup</span>
+          </button>
+        </div>
+
+        <!-- Compatible hidden SVG ring metric synced alongside the 28-tick Braun bar -->
+        <svg class="sr-only" width="24" height="24" viewBox="0 0 200 200" aria-hidden="true">
+          <circle id="timerRing" cx="100" cy="100" r="86" stroke="#e8562a" stroke-width="4" fill="transparent" stroke-dasharray="540.35" stroke-dashoffset="0" />
+        </svg>
+
+        <!-- Signature 28-Tick Vernier Progress Meter -->
+        <div id="timerTickBar" class="ss-tick-bar" aria-hidden="true">
+          <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span>
+          <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span>
+          <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span>
+          <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span>
+          <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span><span class="ss-tick"></span>
+          <span class="ss-tick tall"></span><span class="ss-tick"></span><span class="ss-tick"></span>
+        </div>
+
+        <!-- Primary Thumb-Zone Action Row -->
+        <div class="flex items-center gap-2.5 w-full pt-0.5">
           <button onclick="resetTimer()" title="Reset Session" aria-label="Reset Session" class="ss-btn-secondary w-11 h-11 flex items-center justify-center shrink-0">
             <i class="fa-solid fa-rotate-right text-sm"></i>
           </button>
-          <button id="timerMainBtn" onclick="toggleTimer()" class="ss-btn-primary flex-1 h-11 text-sm flex items-center justify-center gap-2">
+          <button id="timerMainBtn" onclick="toggleTimer()" class="ss-btn-accent flex-1 h-11 text-sm flex items-center justify-center gap-2">
             <i id="timerBtnIcon" class="fa-solid fa-play text-xs"></i>
-            <span id="timerBtnText">Start Session</span>
+            <span id="timerBtnText">Start Focus</span>
           </button>
-          <button id="homeSyncBtn" onclick="syncToCloud(false)" title="Sync to Cloud" aria-label="Sync to Cloud" class="ss-btn-secondary w-11 h-11 flex items-center justify-center shrink-0">
-            <i class="fa-solid fa-cloud-arrow-up text-sm"></i>
+          <button id="timerAudioBtn" onclick="toggleFocusSound()" title="Toggle Rain Focus Audio" aria-label="Toggle Rain Focus Audio" class="ss-btn-secondary w-11 h-11 flex items-center justify-center shrink-0">
+            <i id="timerAudioIcon" class="fa-solid fa-headphones text-sm"></i>
           </button>
         </div>
       </div>
 
-      <!-- Signature Desk Calibration Ruler + Ruled Telemetry Strip -->
+      <!-- Desk Calibration Distance Ruler + Ruled Telemetry Footer -->
       <div id="distanceRulerCard" class="ss-card p-3.5 space-y-2.5">
         <div class="space-y-2">
           <div class="flex items-baseline justify-between gap-2">
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-medium" style="color:var(--text-secondary);">Desk distance</span>
-                <span id="rulerBaselineLabel" class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded" style="background:var(--bg-raised);border:1px solid var(--hairline);color:var(--text-muted);">Unlocked</span>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-semibold" style="color:var(--text-secondary);">Desk Calibration Distance</span>
+                <span id="rulerBaselineLabel" class="text-xs font-mono tabular-nums px-2 py-0.5 rounded font-semibold" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-muted);">Unlocked</span>
               </div>
-              <span id="distanceStatus" class="block text-xs mt-0.5" style="color:var(--led-green);">Optimal Posture</span>
+              <span id="distanceStatus" class="block text-xs font-semibold mt-0.5" style="color:var(--led-green-ink);">Optimal Posture</span>
             </div>
-            <div id="distanceStat" class="font-mono tabular-nums text-2xl font-semibold shrink-0" style="color:var(--text-primary);">45 cm</div>
+            <div id="distanceStat" class="font-mono tabular-nums text-2xl font-bold shrink-0" style="color:var(--text-primary);">45 cm</div>
           </div>
 
           <!-- Calibrated Linear Scale (10 cm to 100 cm) -->
           <div class="space-y-1">
-            <div class="ss-ruler-track" style="height:24px;">
+            <div class="ss-ruler-track">
               <div id="slouchZoneFill" class="ss-ruler-slouch" style="width:22.2%;"></div>
               <div id="safeBandFill" class="ss-ruler-band" style="left:22.2%;width:38%;opacity:0;"></div>
               <div id="lockedBaselineMarker" class="ss-ruler-baseline" style="left:38.9%;opacity:0;"></div>
               <div id="liveDistanceCursor" class="ss-ruler-cursor" style="left:38.9%;"></div>
             </div>
-            <div class="flex items-center justify-between text-[11px] font-mono tabular-nums" style="color:var(--text-muted);">
+            <div class="flex items-center justify-between text-xs font-mono tabular-nums font-medium" style="color:var(--text-muted);">
               <span>10cm</span>
               <span id="rulerMinLabel">Slouch &lt;30cm</span>
               <span>100cm</span>
@@ -850,49 +913,49 @@
           </div>
         </div>
 
-        <!-- Ruled 3-Cell Telemetry Footer -->
-        <div class="grid grid-cols-3 pt-3" style="border-top:1px solid var(--hairline);grid-template-columns:0.85fr 1.35fr 0.95fr;">
+        <!-- Ruled 3-Cell Daily Telemetry Footer -->
+        <div class="grid grid-cols-3 pt-3" style="border-top:1px solid var(--hairline);grid-template-columns:0.85fr 1.3fr 1fr;">
           <div class="pr-2">
-            <span class="text-[11px] block" style="color:var(--text-muted);">Today</span>
-            <div id="todayStudyStat" class="font-mono tabular-nums text-sm font-semibold mt-0.5" style="color:var(--text-primary);">0 mins</div>
+            <span class="text-xs font-medium block" style="color:var(--text-muted);">Studied today</span>
+            <div id="todayStudyStat" class="font-mono tabular-nums text-xs font-bold mt-0.5" style="color:var(--text-primary);">0 mins</div>
           </div>
           <div class="px-2.5" style="border-left:1px solid var(--hairline);">
-            <span class="text-[11px] block" style="color:var(--text-muted);">Presence</span>
-            <div id="presenceStat" class="text-xs font-medium mt-1 whitespace-nowrap" style="color:var(--led-green);">Student Present</div>
+            <span class="text-xs font-medium block" style="color:var(--text-muted);">Presence</span>
+            <div id="presenceStat" class="text-xs font-semibold mt-0.5 whitespace-nowrap" style="color:var(--led-green-ink);">Student Present</div>
           </div>
           <div class="pl-2.5 flex flex-col justify-between" style="border-left:1px solid var(--hairline);">
-            <span class="text-[11px] block" style="color:var(--text-muted);">Focus audio</span>
-            <button id="soundToggleBtn" onclick="toggleFocusSound()" class="mt-1 text-left text-xs font-medium ss-press flex items-center gap-1" style="color:var(--text-secondary);">
-              <i class="fa-solid fa-volume-xmark text-[11px]"></i> Off
+            <span class="text-xs font-medium block" style="color:var(--text-muted);">Rain audio</span>
+            <button id="soundToggleBtn" onclick="toggleFocusSound()" class="mt-0.5 text-left text-xs font-semibold ss-press flex items-center gap-1" style="color:var(--text-secondary);">
+              <i class="fa-solid fa-volume-xmark text-xs"></i> Off
             </button>
           </div>
         </div>
       </div>
 
-      <!-- Discrete Hardware Pin Switch Strip -->
-      <div class="ss-card p-3 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium" style="color:var(--text-secondary);">Hardware pins</span>
-          <button onclick="toggleOperatingMode()" id="manualSwitchLink" class="text-xs font-medium underline ss-press" style="color:var(--accent);">
+      <!-- Stand Hardware Rules & Tactile Pin Matrix -->
+      <div class="ss-card p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="font-medium truncate" style="color:var(--text-muted);">Straight beam · 5s lock</span>
+          <button onclick="toggleOperatingMode()" id="manualSwitchLink" class="font-semibold underline shrink-0 ss-press" style="color:var(--accent-ink);">
             Switch to Manual Mode
           </button>
         </div>
         <div class="grid grid-cols-4 gap-2 text-center">
-          <button onclick="manualHardwareToggle('green')" id="btnLedGreen" class="h-12 rounded-lg text-[11px] font-medium flex flex-col items-center justify-center gap-1 ss-press" style="background:rgba(48,179,123,0.12);border:1px solid rgba(48,179,123,0.45);color:#75dfb0;">
-            <span class="w-2.5 h-2.5 rounded-full" style="background:#30b37b;"></span>
-            <span>Green 26</span>
+          <button onclick="manualHardwareToggle('green')" id="btnLedGreen" class="h-12 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-0.5 ss-press" style="background:var(--led-green-bg);border:1px solid var(--led-green-border);color:var(--led-green-ink);">
+            <span class="w-2 h-2 rounded-full" style="background:var(--led-green);"></span>
+            <span class="leading-none mt-0.5">Green 26</span>
           </button>
-          <button onclick="manualHardwareToggle('blue')" id="btnLedBlue" class="h-12 rounded-lg text-[11px] font-medium flex flex-col items-center justify-center gap-1 ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline);color:var(--text-muted);">
-            <span class="w-2.5 h-2.5 rounded-full" style="background:#46494f;"></span>
-            <span>Blue 25</span>
+          <button onclick="manualHardwareToggle('blue')" id="btnLedBlue" class="h-12 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-0.5 ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-muted);">
+            <span class="w-2 h-2 rounded-full" style="background:#9d9689;"></span>
+            <span class="leading-none mt-0.5">Blue 25</span>
           </button>
-          <button onclick="manualHardwareToggle('red')" id="btnLedRed" class="h-12 rounded-lg text-[11px] font-medium flex flex-col items-center justify-center gap-1 ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline);color:var(--text-muted);">
-            <span class="w-2.5 h-2.5 rounded-full" style="background:#46494f;"></span>
-            <span>Red 33</span>
+          <button onclick="manualHardwareToggle('red')" id="btnLedRed" class="h-12 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-0.5 ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-muted);">
+            <span class="w-2 h-2 rounded-full" style="background:#9d9689;"></span>
+            <span class="leading-none mt-0.5">Red 33</span>
           </button>
-          <button onclick="manualHardwareToggle('buzzer')" id="btnBuzzerManual" class="h-12 rounded-lg text-[11px] font-medium flex flex-col items-center justify-center gap-1 ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline);color:var(--text-muted);">
+          <button onclick="manualHardwareToggle('buzzer')" id="btnBuzzerManual" class="h-12 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-0.5 ss-press" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-muted);">
             <i class="fa-solid fa-volume-high text-xs"></i>
-            <span>Buzzer 23</span>
+            <span class="leading-none mt-0.5">Buzzer 23</span>
           </button>
         </div>
       </div>
@@ -900,13 +963,13 @@
 
     <!-- TAB 2: PROFILES -->
     <section id="tab-profiles" class="hidden space-y-4">
-      <div class="flex items-center justify-between">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-lg font-semibold tracking-tight" style="color:var(--text-primary);">Student profiles</h2>
-          <p class="text-xs mt-0.5" style="color:var(--text-muted);">Up to 3 profiles saved directly on ESP32 flash</p>
+          <h2 class="text-lg font-bold tracking-tight" style="color:var(--text-primary);">Student profiles</h2>
+          <p class="text-xs mt-0.5" style="color:var(--text-muted);">Tap a profile to load your timer &amp; posture limits (max 3)</p>
         </div>
-        <button onclick="openAddProfileModal()" class="ss-btn-primary h-10 px-3.5 text-xs flex items-center gap-1.5">
-          <i class="fa-solid fa-plus text-[11px]"></i>
+        <button onclick="openAddProfileModal()" class="ss-btn-primary h-10 px-3.5 text-xs flex items-center gap-1.5 shrink-0">
+          <i class="fa-solid fa-plus text-xs"></i>
           <span>New</span>
         </button>
       </div>
@@ -915,9 +978,9 @@
         <!-- Rendered dynamically -->
       </div>
 
-      <div class="pt-3 text-center">
-        <button onclick="resetToFirstTimeSetup()" class="text-xs underline ss-press" style="color:var(--text-muted);">
-          Clear all profiles and restart setup
+      <div class="pt-2 text-center">
+        <button onclick="resetToFirstTimeSetup()" class="text-xs underline font-medium ss-press" style="color:var(--text-muted);">
+          Clear all profiles and start fresh
         </button>
       </div>
     </section>
@@ -925,58 +988,58 @@
     <!-- TAB 3: SETTINGS -->
     <section id="tab-settings" class="hidden space-y-4">
       <div>
-        <h2 class="text-lg font-semibold tracking-tight" style="color:var(--text-primary);">Preferences</h2>
-        <p class="text-xs mt-0.5" style="color:var(--text-muted);">Editing settings for <span id="settingsProfileName" class="font-medium" style="color:var(--text-primary);">Student</span></p>
+        <h2 class="text-lg font-bold tracking-tight" style="color:var(--text-primary);">Preferences</h2>
+        <p class="text-xs mt-0.5" style="color:var(--text-muted);">Customizing profile for <span id="settingsProfileName" class="font-semibold" style="color:var(--text-primary);">Student</span></p>
       </div>
 
       <div class="ss-card p-4 space-y-4">
         <div>
-          <div class="flex justify-between text-xs font-medium mb-1">
-            <span style="color:var(--text-secondary);">Study session duration</span>
+          <div class="flex justify-between text-xs font-semibold mb-1">
+            <span style="color:var(--text-secondary);">Study session length</span>
             <span id="valStudyDur" class="font-mono tabular-nums" style="color:var(--text-primary);">25 mins</span>
           </div>
           <input id="inputStudyDur" type="range" min="15" max="60" step="5" value="25" oninput="updateSettingsUI()" class="ss-range">
         </div>
 
         <div>
-          <div class="flex justify-between text-xs font-medium mb-1">
-            <span style="color:var(--text-secondary);">Break duration</span>
+          <div class="flex justify-between text-xs font-semibold mb-1">
+            <span style="color:var(--text-secondary);">Break length</span>
             <span id="valBreakDur" class="font-mono tabular-nums" style="color:var(--text-primary);">5 mins</span>
           </div>
           <input id="inputBreakDur" type="range" min="3" max="20" step="1" value="5" oninput="updateSettingsUI()" class="ss-range">
         </div>
 
         <div>
-          <div class="flex justify-between text-xs font-medium mb-1">
-            <span style="color:var(--text-secondary);">Minimum posture distance</span>
-            <span id="valMinDist" class="font-mono tabular-nums" style="color:var(--accent);">30 cm</span>
+          <div class="flex justify-between text-xs font-semibold mb-1">
+            <span style="color:var(--text-secondary);">Minimum safe posture distance</span>
+            <span id="valMinDist" class="font-mono tabular-nums" style="color:var(--accent-ink);">30 cm</span>
           </div>
           <input id="inputMinDist" type="range" min="15" max="60" step="5" value="30" oninput="updateSettingsUI()" class="ss-range">
-          <p class="text-xs mt-1" style="color:var(--text-muted);">Triggers posture warning if seated closer than this distance.</p>
+          <p class="text-xs mt-1" style="color:var(--text-muted);">Alerts you on Red LED &amp; buzzer if seated closer than this limit.</p>
         </div>
 
         <div class="space-y-3 pt-3" style="border-top:1px solid var(--hairline);">
           <div class="flex items-center justify-between min-h-[36px]">
-            <span class="text-xs font-medium" style="color:var(--text-primary);">Posture slouch alerts</span>
+            <span class="text-xs font-semibold" style="color:var(--text-primary);">Posture slouch alerts</span>
             <label class="relative inline-flex items-center cursor-pointer">
               <input id="togglePosture" type="checkbox" checked class="sr-only peer">
-              <div class="w-10 h-5 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600" style="background:#2d3035;"></div>
+              <div class="ss-switch-track w-10 h-5 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
             </label>
           </div>
 
           <div class="flex items-center justify-between min-h-[36px]">
-            <span class="text-xs font-medium" style="color:var(--text-primary);">Hardware buzzer chimes</span>
+            <span class="text-xs font-semibold" style="color:var(--text-primary);">Stand buzzer chimes</span>
             <label class="relative inline-flex items-center cursor-pointer">
               <input id="toggleBuzzer" type="checkbox" checked class="sr-only peer">
-              <div class="w-10 h-5 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600" style="background:#2d3035;"></div>
+              <div class="ss-switch-track w-10 h-5 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
             </label>
           </div>
 
           <div class="flex items-center justify-between min-h-[36px]">
-            <span class="text-xs font-medium" style="color:var(--text-primary);">Status LEDs</span>
+            <span class="text-xs font-semibold" style="color:var(--text-primary);">Status indicator LEDs</span>
             <label class="relative inline-flex items-center cursor-pointer">
               <input id="toggleLED" type="checkbox" checked class="sr-only peer">
-              <div class="w-10 h-5 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600" style="background:#2d3035;"></div>
+              <div class="ss-switch-track w-10 h-5 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
             </label>
           </div>
         </div>
@@ -990,7 +1053,7 @@
       <div class="ss-card p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <span class="text-xs font-semibold" style="color:var(--text-primary);">Cloud backup</span>
+            <span class="text-xs font-bold" style="color:var(--text-primary);">Cloud backup</span>
             <p id="cloudSyncStatus" class="text-xs mt-0.5" style="color:var(--text-muted);"><i class="fa-solid fa-cloud mr-1"></i> Auto-sync active</p>
           </div>
           <div class="flex items-center gap-2">
@@ -999,7 +1062,7 @@
           </div>
         </div>
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-[11px] shrink-0" style="color:var(--text-muted);">Sync ID</span>
+          <span class="text-xs font-medium shrink-0" style="color:var(--text-muted);">Sync ID</span>
           <input id="cloudSyncIdInput" type="text" maxlength="64" placeholder="Auto-generated on sync"
             class="ss-input flex-1 min-w-0 h-9 px-2.5 text-xs font-mono">
         </div>
@@ -1008,8 +1071,8 @@
       <!-- App Updates Card -->
       <div class="ss-card p-4 flex items-center justify-between gap-3">
         <div>
-          <span class="text-xs font-semibold" style="color:var(--text-primary);">App version</span>
-          <p id="appVersionText" class="text-xs mt-0.5" style="color:var(--led-green);"><i class="fa-solid fa-check-circle mr-1"></i> Version 1.3.1 (Up to date)</p>
+          <span class="text-xs font-bold" style="color:var(--text-primary);">App version</span>
+          <p id="appVersionText" class="text-xs mt-0.5 font-medium" style="color:var(--led-green-ink);"><i class="fa-solid fa-check-circle mr-1"></i> Version 1.4.0 (Up to date)</p>
         </div>
         <button id="checkUpdatesBtn" onclick="checkAppUpdates()" class="ss-btn-secondary h-9 px-3 text-xs shrink-0">
           Check Updates
@@ -1020,16 +1083,16 @@
     <!-- TAB 4: ESP32 LINK & TELEMETRY -->
     <section id="tab-hardware" class="hidden space-y-4">
       <div>
-        <h2 class="text-lg font-semibold tracking-tight" style="color:var(--text-primary);">ESP32 hardware link</h2>
-        <p class="text-xs mt-0.5" style="color:var(--text-muted);">Pair Bluetooth BLE or sync over local AP (<code class="font-mono" style="color:var(--text-secondary);">192.168.4.1</code>)</p>
+        <h2 class="text-lg font-bold tracking-tight" style="color:var(--text-primary);">Stand connection &amp; sensors</h2>
+        <p class="text-xs mt-0.5" style="color:var(--text-muted);">Connect via Bluetooth or stand Wi-Fi (<code class="font-mono font-semibold" style="color:var(--text-secondary);">192.168.4.1</code>)</p>
       </div>
 
       <div class="ss-card p-4 space-y-3">
-        <label for="espIpInput" class="block text-xs font-medium" style="color:var(--text-secondary);">Stand Wi-Fi IP address</label>
+        <label for="espIpInput" class="block text-xs font-semibold" style="color:var(--text-secondary);">Stand Wi-Fi IP address</label>
         <div class="flex gap-2 min-w-0">
           <input id="espIpInput" type="text" placeholder="192.168.4.1" value="192.168.4.1" class="ss-input flex-1 min-w-0 h-11 px-3 text-sm font-mono tabular-nums">
           <button onclick="connectESP32()" class="ss-btn-secondary h-11 px-4 text-xs shrink-0">
-            Sync HTTP
+            Sync Wi-Fi
           </button>
         </div>
         <div class="flex gap-2 pt-1">
@@ -1039,98 +1102,101 @@
           </button>
           <a href="http://192.168.4.1" target="_blank" rel="noopener" class="ss-btn-secondary h-11 px-3.5 text-xs flex items-center gap-1.5 shrink-0">
             <span>Open AP</span>
-            <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i>
+            <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
           </a>
         </div>
-        <div id="disconnectRow" class="hidden flex items-center justify-between pt-2" style="border-top:1px solid var(--hairline);">
-          <span class="text-xs font-medium" style="color:var(--led-green);"><i class="fa-solid fa-signal mr-1"></i> Streaming live sensor data</span>
-          <button onclick="disconnectESP32()" class="text-xs font-medium underline ss-press" style="color:#e5484d;">Disconnect</button>
+        <div id="disconnectRow" class="hidden flex items-center justify-between pt-3" style="border-top:1px solid var(--hairline);">
+          <span class="text-xs font-semibold" style="color:var(--led-green-ink);"><i class="fa-solid fa-signal mr-1"></i> Streaming live sensor data</span>
+          <button onclick="disconnectESP32()" class="text-xs font-semibold underline ss-press" style="color:var(--led-red-ink);">Disconnect</button>
         </div>
         <p id="espSyncLog" class="text-xs font-mono leading-relaxed pt-1" style="color:var(--text-muted);">Status: Running in Local Simulator Mode.</p>
       </div>
 
       <!-- Live Telemetry / Simulator Controls -->
       <div class="ss-card p-4 space-y-4">
-        <div class="flex items-center justify-between">
-          <span id="simCardTitle" class="text-xs font-semibold" style="color:var(--text-primary);">Sensor Hardware Simulation</span>
-          <span id="simCardBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-md" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-secondary);">Simulator</span>
+        <div class="flex items-center justify-between gap-2">
+          <span id="simCardTitle" class="text-xs font-bold" style="color:var(--text-primary);">Sensor Hardware Simulation</span>
+          <span id="simCardBadge" class="text-xs font-mono font-semibold px-2 py-0.5 rounded-md" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-secondary);">Simulator</span>
         </div>
 
         <div class="space-y-1">
           <div class="flex justify-between text-xs">
-            <span style="color:var(--text-secondary);">HC-SR04 Ultrasonic Distance</span>
-            <span id="tabSimDistVal" class="font-mono tabular-nums font-semibold" style="color:var(--text-primary);">45 cm</span>
+            <span class="font-medium" style="color:var(--text-secondary);">Ultrasonic distance (HC-SR04)</span>
+            <span id="tabSimDistVal" class="font-mono tabular-nums font-bold" style="color:var(--text-primary);">45 cm</span>
           </div>
           <input id="tabSimDistSlider" type="range" min="10" max="100" value="45" oninput="setSimDistance(this.value)" class="ss-range">
-          <div class="flex justify-between text-[11px] font-mono tabular-nums" style="color:var(--text-muted);">
+          <div class="flex justify-between text-xs font-mono tabular-nums" style="color:var(--text-muted);">
             <span>10cm</span>
             <span>30cm threshold</span>
             <span>100cm</span>
           </div>
         </div>
 
-        <div class="flex items-center justify-between pt-2" style="border-top:1px solid var(--hairline);">
+        <div class="flex items-center justify-between pt-3" style="border-top:1px solid var(--hairline);">
           <div class="text-xs">
-            <p class="font-medium" style="color:var(--text-primary);">PIR presence state</p>
-            <p class="text-xs" style="color:var(--text-muted);">Simulate seated vs away from desk</p>
+            <p class="font-semibold" style="color:var(--text-primary);">Desk presence sensor (PIR)</p>
+            <p class="text-xs" style="color:var(--text-muted);">Test seated vs stepped away from desk</p>
           </div>
           <label class="relative inline-flex items-center cursor-pointer">
             <input id="tabSimPirToggle" type="checkbox" checked onchange="toggleSimPresence(this.checked)" class="sr-only peer">
-            <div class="w-11 h-6 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" style="background:#2d3035;"></div>
+            <div class="ss-switch-track w-11 h-6 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
           </label>
         </div>
 
-        <!-- Hardware Pin Matrix -->
+        <!-- Hardware Pin Matrix (flat borderless tonal wells to avoid card-in-card clutter) -->
         <div class="pt-3 grid grid-cols-4 gap-2 text-center" style="border-top:1px solid var(--hairline);">
-          <div class="p-2 rounded-lg" style="background:var(--bg-void);border:1px solid var(--hairline);">
-            <div class="w-6 h-6 mx-auto rounded-full flex items-center justify-center" style="background:#2a2d31;">
-              <span class="w-2 h-2 rounded-full" style="background:#0e0f10;"></span>
+          <div class="p-2 rounded-lg" style="background:var(--bg-raised);">
+            <div class="w-6 h-6 mx-auto rounded-full flex items-center justify-center" style="background:#dad4c7;">
+              <span class="w-2 h-2 rounded-full" style="background:var(--bg-carbon);"></span>
             </div>
-            <span class="text-[11px] font-mono mt-1.5 block" style="color:var(--text-muted);">HC-SR04</span>
+            <span class="text-xs font-mono font-medium mt-1.5 block" style="color:var(--text-secondary);">HC-SR04</span>
           </div>
-          <div class="p-2 rounded-lg" style="background:var(--bg-void);border:1px solid var(--hairline);">
-            <div id="simPirLed" class="w-6 h-6 mx-auto rounded-full flex items-center justify-center text-[11px] font-semibold" style="background:rgba(48,179,123,0.18);border:1px solid #30b37b;color:#30b37b;">P</div>
-            <span class="text-[11px] font-mono mt-1.5 block" style="color:var(--text-muted);">PIR 27</span>
+          <div class="p-2 rounded-lg" style="background:var(--bg-raised);">
+            <div id="simPirLed" class="w-6 h-6 mx-auto rounded-full flex items-center justify-center text-xs font-bold" style="background:var(--led-green-bg);border:1px solid var(--led-green-border);color:var(--led-green-ink);">P</div>
+            <span class="text-xs font-mono font-medium mt-1.5 block" style="color:var(--text-secondary);">PIR 27</span>
           </div>
-          <div class="p-2 rounded-lg" style="background:var(--bg-void);border:1px solid var(--hairline);">
-            <div id="simBuzzerLed" class="w-6 h-6 mx-auto rounded-full flex items-center justify-center text-[11px]" style="background:#1f2124;border:1px solid var(--hairline-strong);color:var(--text-muted);">
+          <div class="p-2 rounded-lg" style="background:var(--bg-raised);">
+            <div id="simBuzzerLed" class="w-6 h-6 mx-auto rounded-full flex items-center justify-center text-xs" style="background:#e3ddd0;border:1px solid var(--hairline-strong);color:var(--text-muted);">
               <i class="fa-solid fa-bell"></i>
             </div>
-            <span class="text-[11px] font-mono mt-1.5 block" style="color:var(--text-muted);">Buzz 23</span>
+            <span class="text-xs font-mono font-medium mt-1.5 block" style="color:var(--text-secondary);">Buzz 23</span>
           </div>
-          <div class="p-2 rounded-lg" style="background:var(--bg-void);border:1px solid var(--hairline);">
-            <div id="simStatusRingLed" class="w-6 h-6 mx-auto rounded-full" style="background:#4f8cf6;"></div>
-            <span class="text-[11px] font-mono mt-1.5 block" style="color:var(--text-muted);">LEDs</span>
+          <div class="p-2 rounded-lg" style="background:var(--bg-raised);">
+            <div id="simStatusRingLed" class="w-6 h-6 mx-auto rounded-full" style="background:var(--led-blue);"></div>
+            <span class="text-xs font-mono font-medium mt-1.5 block" style="color:var(--text-secondary);">LEDs</span>
           </div>
         </div>
       </div>
 
-      <!-- JSON Payload Preview -->
-      <div class="ss-card p-4 space-y-2">
-        <span class="text-xs font-medium" style="color:var(--text-secondary);">Active profile payload</span>
-        <pre id="jsonPreview" class="p-3 rounded-lg text-[11px] font-mono overflow-x-auto" style="background:var(--bg-void);border:1px solid var(--hairline);color:#b6b1a7;"></pre>
-      </div>
+      <!-- Progressive Disclosure Technical JSON Payload -->
+      <details class="p-3.5 rounded-xl" style="background:var(--bg-card);border:1px solid var(--hairline);">
+        <summary class="cursor-pointer text-xs font-semibold flex items-center justify-between" style="color:var(--text-secondary);">
+          <span>Technical device profile JSON</span>
+          <i class="fa-solid fa-chevron-down text-xs"></i>
+        </summary>
+        <pre id="jsonPreview" class="mt-3 p-3 rounded-lg text-xs font-mono overflow-x-auto" style="background:var(--bg-raised);color:var(--text-primary);"></pre>
+      </details>
     </section>
 
   </main>
 
   <!-- ================= FIXED BOTTOM NAVIGATION DOCK ================= -->
   <nav id="bottomNavBar" class="grid grid-cols-4 items-center px-2">
-    <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center justify-center py-1 ss-press" style="color:var(--accent);">
+    <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center justify-center py-1 ss-press" style="color:var(--accent-ink);">
       <i class="fa-solid fa-gauge-high text-base"></i>
-      <span class="text-[11px] font-medium mt-1">Dashboard</span>
+      <span class="text-xs font-semibold mt-1">Dashboard</span>
     </button>
     <button onclick="switchTab('profiles')" id="nav-profiles" class="flex flex-col items-center justify-center py-1 ss-press" style="color:var(--text-muted);">
       <i class="fa-solid fa-users text-base"></i>
-      <span class="text-[11px] font-medium mt-1">Profiles</span>
+      <span class="text-xs font-semibold mt-1">Profiles</span>
     </button>
     <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center py-1 ss-press" style="color:var(--text-muted);">
       <i class="fa-solid fa-sliders text-base"></i>
-      <span class="text-[11px] font-medium mt-1">Settings</span>
+      <span class="text-xs font-semibold mt-1">Settings</span>
     </button>
     <button onclick="switchTab('hardware')" id="nav-hardware" class="flex flex-col items-center justify-center py-1 ss-press" style="color:var(--text-muted);">
       <i class="fa-solid fa-wifi text-base"></i>
-      <span class="text-[11px] font-medium mt-1">ESP32 Link</span>
+      <span class="text-xs font-semibold mt-1">ESP32 Link</span>
     </button>
   </nav>
 
@@ -1139,83 +1205,83 @@
     <!-- ================= PC HARDWARE SIMULATOR PANEL (DESKTOP >= 768px ONLY) ================= -->
     <div id="pcSimulator" class="w-full md:w-[430px] flex-col shrink-0">
       <div class="flex items-center justify-between pb-4" style="border-bottom:1px solid var(--hairline);">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--accent);">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background:var(--bg-raised);color:var(--accent-ink);">
             <i class="fa-solid fa-microchip text-base"></i>
           </div>
-          <div>
-            <h2 class="font-semibold text-base" style="color:var(--text-primary);">PC Hardware Simulator</h2>
-            <p class="text-xs" style="color:var(--text-muted);">ESP32 enclosure · PIR 27 · HC-SR04</p>
+          <div class="min-w-0">
+            <h2 class="font-bold text-base truncate" style="color:var(--text-primary);">PC Hardware Simulator</h2>
+            <p class="text-xs truncate" style="color:var(--text-muted);">ESP32 desk stand · PIR 27 · HC-SR04</p>
           </div>
         </div>
-        <span id="simModeTag" class="text-[11px] font-mono px-2.5 py-1 rounded-md font-medium" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-primary);">AUTO MODE</span>
+        <span id="simModeTag" class="text-xs font-mono px-2.5 py-1 rounded-md font-semibold whitespace-nowrap shrink-0" style="background:var(--bg-raised);border:1px solid var(--hairline-strong);color:var(--text-primary);">AUTO MODE</span>
       </div>
 
       <!-- Simulated StudySense Enclosure + Discrete LEDs -->
-      <div class="rounded-xl p-5 flex flex-col items-center justify-center" style="background:var(--bg-void);border:1px solid var(--hairline);">
-        <span class="text-xs mb-3" style="color:var(--text-muted);">StudySense enclosure &amp; discrete LEDs</span>
+      <div class="rounded-xl p-5 flex flex-col items-center justify-center" style="background:var(--bg-raised);">
+        <span class="text-xs font-medium mb-3" style="color:var(--text-secondary);">Physical 3D pod &amp; discrete neck LEDs</span>
 
-        <div id="simLedRing" class="w-36 h-36 p-3 rounded-full flex flex-col items-center justify-center gap-2 transition-all duration-300" style="background:#17181a;border:4px solid #30b37b;">
-          <div class="px-2.5 py-1 rounded-full flex items-center justify-center text-[11px] font-semibold" style="background:#e5e2da;color:#121315;border:1px solid rgba(255,255,255,0.2);">
+        <div id="simLedRing" class="w-36 h-36 p-3 rounded-full flex flex-col items-center justify-center gap-2 transition-all duration-300" style="background:#1c1b19;border:4px solid #1f8a58;">
+          <div class="px-2.5 py-1 rounded-full flex items-center justify-center text-xs font-semibold" style="background:#f3f0e8;color:#161615;">
             PIR 27
           </div>
           <div class="flex gap-2">
-            <div class="w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-mono" style="background:#111214;border:1.5px solid #52545b;color:#f3f1ec;">T13</div>
-            <div class="w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-mono" style="background:#111214;border:1.5px solid #52545b;color:#f3f1ec;">E14</div>
+            <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-mono" style="background:#111214;border:1.5px solid #52545b;color:#f3f1ec;">T13</div>
+            <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-mono" style="background:#111214;border:1.5px solid #52545b;color:#f3f1ec;">E14</div>
           </div>
         </div>
 
         <!-- 3 Discrete Neck LEDs -->
-        <div class="flex items-center gap-5 mt-4 px-4 py-2 rounded-lg" style="background:#17181a;border:1px solid var(--hairline);">
-          <div class="flex items-center gap-1.5">
-            <span id="simDotGreen" class="w-3 h-3 rounded-full" style="background:#30b37b;"></span>
-            <span class="text-[11px]" style="color:var(--text-secondary);">Green (26)</span>
+        <div class="flex items-center gap-6 mt-4 px-5 py-2.5" style="background:var(--bg-card);border-radius:0.5rem;">
+          <div class="flex items-center gap-2">
+            <span id="simDotGreen" class="w-3 h-3 rounded-full" style="background:#1f8a58;"></span>
+            <span class="text-xs font-medium" style="color:var(--text-secondary);">Green</span>
           </div>
-          <div class="flex items-center gap-1.5">
-            <span id="simDotBlue" class="w-3 h-3 rounded-full" style="background:#35383e;"></span>
-            <span class="text-[11px]" style="color:var(--text-secondary);">Blue (25)</span>
+          <div class="flex items-center gap-2">
+            <span id="simDotBlue" class="w-3 h-3 rounded-full" style="background:#c5beb0;"></span>
+            <span class="text-xs font-medium" style="color:var(--text-secondary);">Blue</span>
           </div>
-          <div class="flex items-center gap-1.5">
-            <span id="simDotRed" class="w-3 h-3 rounded-full" style="background:#35383e;"></span>
-            <span class="text-[11px]" style="color:var(--text-secondary);">Red (33)</span>
+          <div class="flex items-center gap-2">
+            <span id="simDotRed" class="w-3 h-3 rounded-full" style="background:#c5beb0;"></span>
+            <span class="text-xs font-medium" style="color:var(--text-secondary);">Red</span>
           </div>
         </div>
-        <p id="simLedStatusText" class="text-xs font-medium mt-3" style="color:var(--led-green);">Green LED ON: Optimal Posture &amp; Present</p>
+        <p id="simLedStatusText" class="text-xs font-semibold mt-3" style="color:var(--led-green-ink);">Green LED ON: Optimal Posture &amp; Present</p>
       </div>
 
       <!-- Desktop Sensor & Physical Button Controls -->
       <div class="space-y-3">
-        <div class="p-4 rounded-xl" style="background:var(--bg-void);border:1px solid var(--hairline);">
-          <div class="flex justify-between text-xs font-medium mb-1">
+        <div class="p-4 rounded-xl" style="background:var(--bg-raised);">
+          <div class="flex justify-between text-xs font-semibold mb-1">
             <span style="color:var(--text-secondary);">HC-SR04 Distance (GPIO 13/14)</span>
-            <span id="simDistLabel" class="font-mono tabular-nums font-semibold" style="color:var(--text-primary);">45 cm</span>
+            <span id="simDistLabel" class="font-mono tabular-nums font-bold" style="color:var(--text-primary);">45 cm</span>
           </div>
           <input id="simDistSlider" type="range" min="10" max="100" value="45" oninput="setSimDistance(this.value)" class="ss-range">
-          <div class="flex justify-between text-[11px] font-mono tabular-nums mt-1" style="color:var(--text-muted);">
+          <div class="flex justify-between text-xs font-mono tabular-nums mt-1" style="color:var(--text-muted);">
             <span>10 cm</span>
             <span>45 cm</span>
             <span>100 cm</span>
           </div>
         </div>
 
-        <div class="p-4 rounded-xl flex items-center justify-between" style="background:var(--bg-void);border:1px solid var(--hairline);">
+        <div class="p-4 rounded-xl flex items-center justify-between" style="background:var(--bg-raised);">
           <div>
-            <p class="text-xs font-medium" style="color:var(--text-primary);">PIR Motion Sensor (GPIO 27)</p>
+            <p class="text-xs font-semibold" style="color:var(--text-primary);">PIR Motion Sensor (GPIO 27)</p>
             <p class="text-xs" style="color:var(--text-muted);">Off pauses study and lights Blue standby</p>
           </div>
           <label class="relative inline-flex items-center cursor-pointer">
             <input id="simPirToggle" type="checkbox" checked onchange="toggleSimPresence(this.checked)" class="sr-only peer">
-            <div class="w-11 h-6 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" style="background:#2d3035;"></div>
+            <div class="ss-switch-track w-11 h-6 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
           </label>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
           <button onclick="toggleTimer()" class="ss-btn-secondary h-11 px-3 text-xs flex items-center justify-center gap-1.5">
-            <i class="fa-solid fa-hand-pointer text-[11px]"></i>
+            <i class="fa-solid fa-hand-pointer text-xs"></i>
             <span>GPIO 22 Short</span>
           </button>
           <button onclick="toggleOperatingMode()" class="ss-btn-secondary h-11 px-3 text-xs flex items-center justify-center gap-1.5">
-            <i class="fa-solid fa-clock-rotate-left text-[11px]"></i>
+            <i class="fa-solid fa-clock-rotate-left text-xs"></i>
             <span>GPIO 22 Long</span>
           </button>
         </div>
@@ -1226,8 +1292,8 @@
   <!-- ================= JAVASCRIPT CONTROLLER ENGINE ================= -->
   <script>
     // --- 1. CONSTANTS & USER PROFILES STATE (NO DUMMY DATA) ---
-    const APP_VERSION_NAME = '1.3.1';
-    const APP_VERSION_CODE = 8;
+    const APP_VERSION_NAME = '1.4.0';
+    const APP_VERSION_CODE = 9;
     const CLOUD_API_BASE = 'https://studysense-eight.vercel.app';
     function getApiBase() {
       return location.protocol === 'file:' ? CLOUD_API_BASE : '';
@@ -1378,7 +1444,7 @@
       icon.className = isWarning
         ? 'fa-solid fa-triangle-exclamation shrink-0'
         : 'fa-solid fa-circle-check shrink-0';
-      if (icon.style) icon.style.color = isWarning ? 'var(--led-amber)' : 'var(--led-green)';
+      if (icon.style) icon.style.color = isWarning ? '#f5b041' : '#4cd395';
       const anyModalOpen = ['deviceConnectModal', 'firstTimeSetupModal', 'addProfileModal', 'confirmModal']
         .some((id) => {
           const m = document.getElementById(id);
@@ -1488,14 +1554,16 @@
       document.getElementById('activeName').innerText = 'Device Not Connected';
       const av = document.getElementById('activeAvatar');
       av.innerText = '--';
-      av.className = 'w-8 h-8 rounded-lg flex items-center justify-center font-semibold text-xs shrink-0';
-      av.style.background = 'var(--bg-raised)';
-      av.style.color = 'var(--text-secondary)';
-      av.style.border = '1px solid var(--hairline-strong)';
+      av.className = 'w-7 h-7 rounded-md flex items-center justify-center font-bold text-xs shrink-0';
+      if (av.style) {
+        av.style.background = 'var(--bg-carbon)';
+        av.style.color = '#f3f0e8';
+        av.style.border = 'none';
+      }
 
       document.getElementById('settingsProfileName').innerText = 'Not Connected';
       document.getElementById('todayStudyStat').innerText = '-- mins';
-      document.getElementById('targetGoalText').innerHTML = '<i class="fa-regular fa-bell mr-1"></i> Connect ESP32 first';
+      document.getElementById('targetGoalText').innerText = 'Connect ESP32 first';
       document.getElementById('timerStatusLabel').innerText = 'DEVICE NOT CONNECTED';
       document.getElementById('timerDisplay').innerText = '--:--';
       drawTimerRing(0);
@@ -1503,7 +1571,7 @@
       document.getElementById('distanceStatus').innerText = 'Standby (Connect Device)';
       document.getElementById('distanceStatus').style.color = 'var(--text-muted)';
       document.getElementById('presenceStat').innerText = 'Waiting for Link';
-      document.getElementById('presenceStat').style.color = 'var(--led-blue)';
+      document.getElementById('presenceStat').style.color = 'var(--led-blue-ink)';
       updateDistanceRuler({ disconnected: true, minDist: 30, distance: 30 });
 
       renderHardwareLEDs(false, true, false, false, 'Blue LED ON: Standby Waiting for Connection');
@@ -1754,18 +1822,20 @@
       }
       const safeName = typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : 'Student';
       const safeColor = (typeof profile.color === 'string' && PROFILE_COLOR_RE.test(profile.color)) ? profile.color : 'bg-amber-600';
+      const slotColors = ['#161615', '#1f8a58', '#d14217'];
+      const slotBg = slotColors[(clampInt(profile.espSlot, 0, 2, 0)) % slotColors.length];
       document.getElementById('activeName').innerText = safeName;
       const av = document.getElementById('activeAvatar');
       av.innerText = safeName.charAt(0).toUpperCase();
-      av.className = `w-8 h-8 rounded-lg ${safeColor} flex items-center justify-center font-semibold text-xs shrink-0`;
+      av.className = `w-7 h-7 rounded-md ${safeColor} flex items-center justify-center font-bold text-xs shrink-0`;
       if (av.style) {
-        av.style.background = '#26292e';
-        av.style.color = '#f3f1ec';
-        av.style.border = '1px solid rgba(255,255,255,0.16)';
+        av.style.background = slotBg;
+        av.style.color = '#faf8f3';
+        av.style.border = 'none';
       }
 
       document.getElementById('todayStudyStat').innerText = `${profile.todayStudied || 0} mins`;
-      document.getElementById('targetGoalText').innerHTML = `<i class="fa-regular fa-bell mr-1"></i> Break every ${profile.studyMins}m`;
+      document.getElementById('targetGoalText').innerText = `Break every ${profile.studyMins}m · Straight Lock`;
 
       // Settings Tab
       document.getElementById('settingsProfileName').innerText = safeName;
@@ -1867,6 +1937,7 @@
         return;
       }
 
+      const slotBgs = ['#161615', '#1f8a58', '#d14217'];
       profiles.forEach((p, idx) => {
         const cleanId = (typeof p.id === 'number' && Number.isFinite(p.id) && p.id > 0) ? p.id : (Date.now() + idx);
         const safeColor = (typeof p.color === 'string' && PROFILE_COLOR_RE.test(p.color)) ? p.color : 'bg-amber-600';
@@ -1874,20 +1945,22 @@
         const isActive = cleanId === activeProfileId;
         const safeName = escapeHtml(rawName);
         const initial = escapeHtml(rawName.charAt(0).toUpperCase());
+        const slotIndex = (typeof p.espSlot === 'number' ? p.espSlot : idx) % slotBgs.length;
+        const avatarBg = slotBgs[slotIndex];
         grid.innerHTML += `
-          <div data-profile-id="${escapeHtml(String(cleanId))}" class="cursor-pointer ss-card ss-press p-3.5 flex flex-col items-center text-center" style="${isActive ? 'border-color:var(--accent);background:#1c1a18;' : ''}">
+          <div data-profile-id="${escapeHtml(String(cleanId))}" class="cursor-pointer ss-card ss-press p-3.5 flex flex-col items-center text-center" style="${isActive ? 'border:1.5px solid var(--accent);background:#fffcf7;box-shadow:0 3px 10px rgba(209,66,23,0.08);' : ''}">
             <div class="flex items-center justify-between w-full mb-2">
-              <button type="button" data-delete-profile-id="${escapeHtml(String(cleanId))}" title="Delete Profile" class="w-7 h-7 rounded-md flex items-center justify-center text-xs ss-press" style="color:var(--text-muted);">
+              <button type="button" data-delete-profile-id="${escapeHtml(String(cleanId))}" title="Delete Profile" aria-label="Delete ${safeName}" class="w-7 h-7 rounded-md flex items-center justify-center text-xs ss-press" style="color:var(--text-muted);background:var(--bg-raised);">
                 <i class="fa-solid fa-trash-can"></i>
               </button>
-              ${isActive ? '<span class="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded" style="background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-border);">Active</span>' : '<span class="w-7 h-7"></span>'}
+              ${isActive ? '<span class="text-xs font-mono font-bold px-2 py-0.5 rounded" style="background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border);">Active</span>' : '<span class="w-7 h-7"></span>'}
             </div>
-            <div class="w-11 h-11 rounded-xl ${safeColor} flex items-center justify-center text-base font-semibold text-white mb-2" style="border:1px solid rgba(255,255,255,0.16);background-color:#26292e;color:#f3f1ec;">
+            <div class="w-11 h-11 rounded-xl ${safeColor} flex items-center justify-center text-base font-bold mb-2" style="background-color:${avatarBg};color:#faf8f3;">
               ${initial}
             </div>
-            <h3 class="font-semibold text-sm truncate w-full" style="color:var(--text-primary);">${safeName}</h3>
+            <h3 class="font-bold text-sm truncate w-full" style="color:var(--text-primary);">${safeName}</h3>
             <p class="text-xs font-mono tabular-nums mt-0.5" style="color:var(--text-muted);">${clampInt(p.studyMins, 1, 180, 25)}m · ${clampInt(p.breakMins, 1, 60, 5)}m</p>
-            <p class="text-xs font-mono tabular-nums mt-1" style="color:var(--text-secondary);">${clampInt(p.todayStudied, 0, 1440, 0)}m today</p>
+            <p class="text-xs font-mono tabular-nums mt-1 font-medium" style="color:var(--text-secondary);">${clampInt(p.todayStudied, 0, 1440, 0)}m today</p>
           </div>
         `;
       });
@@ -1994,18 +2067,18 @@
 
       if (studyBtn && breakBtn) {
         if (timerMode === 'study') {
-          studyBtn.style.background = 'var(--bg-raised)';
-          studyBtn.style.color = 'var(--text-primary)';
-          studyBtn.style.border = '1px solid var(--hairline-strong)';
+          studyBtn.style.background = 'var(--bg-carbon)';
+          studyBtn.style.color = '#f3f0e8';
+          studyBtn.style.border = '1px solid #161615';
           breakBtn.style.background = 'transparent';
-          breakBtn.style.color = 'var(--text-muted)';
+          breakBtn.style.color = 'var(--text-secondary)';
           breakBtn.style.border = '1px solid transparent';
         } else {
-          breakBtn.style.background = 'rgba(48, 179, 123, 0.16)';
-          breakBtn.style.color = '#75dfb0';
-          breakBtn.style.border = '1px solid rgba(48, 179, 123, 0.4)';
+          breakBtn.style.background = 'var(--led-green)';
+          breakBtn.style.color = '#ffffff';
+          breakBtn.style.border = '1px solid var(--led-green-border)';
           studyBtn.style.background = 'transparent';
-          studyBtn.style.color = 'var(--text-muted)';
+          studyBtn.style.color = 'var(--text-secondary)';
           studyBtn.style.border = '1px solid transparent';
         }
       }
@@ -2018,7 +2091,7 @@
         } else {
           statusLabel.innerText = timerMode === 'study' ? "PAUSED" : "BREAK PAUSED";
         }
-        statusLabel.style.color = timerMode === 'study' ? 'var(--accent)' : 'var(--led-green)';
+        statusLabel.style.color = timerMode === 'study' ? 'var(--accent-ink)' : 'var(--led-green-ink)';
       }
     }
 
@@ -2062,10 +2135,10 @@
       document.getElementById('timerBtnIcon').className = "fa-solid fa-pause text-xs";
       const mainBtn = document.getElementById('timerMainBtn');
       if (mainBtn) {
-        mainBtn.className = "ss-btn-secondary flex-1 h-12 text-sm flex items-center justify-center gap-2";
+        mainBtn.className = "ss-btn-primary flex-1 h-11 text-sm flex items-center justify-center gap-2";
         if (mainBtn.style) {
-          mainBtn.style.borderColor = "rgba(217, 130, 43, 0.55)";
-          mainBtn.style.color = "#f3cf9c";
+          mainBtn.style.borderColor = "";
+          mainBtn.style.color = "";
         }
       }
       document.getElementById('timerStatusLabel').innerText = timerMode === 'study' ? "FOCUSING" : "ON BREAK";
@@ -2077,11 +2150,11 @@
     function pauseTimer() {
       timerRunning = false;
       clearInterval(timerInterval);
-      document.getElementById('timerBtnText').innerText = "Start Session";
+      document.getElementById('timerBtnText').innerText = "Start Focus";
       document.getElementById('timerBtnIcon').className = "fa-solid fa-play text-xs";
       const mainBtn = document.getElementById('timerMainBtn');
       if (mainBtn) {
-        mainBtn.className = "ss-btn-primary flex-1 h-12 text-sm flex items-center justify-center gap-2";
+        mainBtn.className = "ss-btn-accent flex-1 h-11 text-sm flex items-center justify-center gap-2";
         if (mainBtn.style) {
           mainBtn.style.borderColor = "";
           mainBtn.style.color = "";
@@ -2144,7 +2217,20 @@
       const offset = circumference * clamped;
       if (ring && ring.style) {
         ring.style.strokeDashoffset = offset;
-        ring.style.stroke = timerMode === 'study' ? "#e8642c" : "#30b37b";
+        ring.style.stroke = timerMode === 'study' ? "#e8562a" : "#1f8a58";
+      }
+      const tickBar = document.getElementById('timerTickBar');
+      if (tickBar && typeof tickBar.querySelectorAll === 'function') {
+        const ticks = tickBar.querySelectorAll('.ss-tick');
+        const litCount = Math.min(
+          ticks.length,
+          Math.max(timerRunning ? 1 : 0, Math.round(clamped * ticks.length))
+        );
+        const clsName = timerMode === 'study' ? 'on' : 'on-break';
+        ticks.forEach((tick, idx) => {
+          tick.classList.remove('on', 'on-break');
+          if (idx < litCount) tick.classList.add(clsName);
+        });
       }
     }
 
@@ -2157,17 +2243,17 @@
       if (badge) {
         badge.innerText = autoMode ? 'AUTO' : 'MANUAL';
         if (badge.style) {
-          badge.style.background = autoMode ? 'var(--bg-raised)' : 'rgba(217,130,43,0.16)';
-          badge.style.border = autoMode ? '1px solid var(--hairline-strong)' : '1px solid rgba(217,130,43,0.45)';
-          badge.style.color = autoMode ? 'var(--text-primary)' : '#f3cf9c';
+          badge.style.background = autoMode ? 'var(--bg-raised)' : 'var(--led-amber-bg)';
+          badge.style.border = autoMode ? '1px solid var(--hairline-strong)' : '1px solid var(--led-amber-border)';
+          badge.style.color = autoMode ? 'var(--text-primary)' : 'var(--led-amber-ink)';
         }
       }
       if (simTag) {
         simTag.innerText = autoMode ? 'AUTO MODE' : 'MANUAL MODE';
         if (simTag.style) {
-          simTag.style.background = autoMode ? 'var(--bg-raised)' : 'rgba(217,130,43,0.16)';
-          simTag.style.border = autoMode ? '1px solid var(--hairline-strong)' : '1px solid rgba(217,130,43,0.45)';
-          simTag.style.color = autoMode ? 'var(--text-primary)' : '#f3cf9c';
+          simTag.style.background = autoMode ? 'var(--bg-raised)' : 'var(--led-amber-bg)';
+          simTag.style.border = autoMode ? '1px solid var(--hairline-strong)' : '1px solid var(--led-amber-border)';
+          simTag.style.color = autoMode ? 'var(--text-primary)' : 'var(--led-amber-ink)';
         }
       }
       if (link) {
@@ -2192,23 +2278,23 @@
         if (rOn) {
           pill.innerText = '● RED LED';
           if (pill.style) {
-            pill.style.background = 'rgba(229,72,77,0.16)';
-            pill.style.border = '1px solid rgba(229,72,77,0.45)';
-            pill.style.color = '#ff9c9f';
+            pill.style.background = 'var(--led-red-bg)';
+            pill.style.border = '1px solid var(--led-red-border)';
+            pill.style.color = 'var(--led-red-ink)';
           }
         } else if (bOn) {
           pill.innerText = '● BLUE LED';
           if (pill.style) {
-            pill.style.background = 'rgba(79,140,246,0.16)';
-            pill.style.border = '1px solid rgba(79,140,246,0.45)';
-            pill.style.color = '#9ec0ff';
+            pill.style.background = 'var(--led-blue-bg)';
+            pill.style.border = '1px solid var(--led-blue-border)';
+            pill.style.color = 'var(--led-blue-ink)';
           }
         } else if (gOn) {
           pill.innerText = '● GREEN LED';
           if (pill.style) {
-            pill.style.background = 'rgba(48,179,123,0.16)';
-            pill.style.border = '1px solid rgba(48,179,123,0.45)';
-            pill.style.color = '#75dfb0';
+            pill.style.background = 'var(--led-green-bg)';
+            pill.style.border = '1px solid var(--led-green-border)';
+            pill.style.color = 'var(--led-green-ink)';
           }
         } else {
           pill.innerText = '○ LEDs OFF';
@@ -2221,61 +2307,61 @@
       }
 
       const btnMap = [
-        ['btnLedGreen', gOn, 'rgba(48,179,123,0.12)', 'rgba(48,179,123,0.45)', '#75dfb0', '#30b37b'],
-        ['btnLedBlue',  bOn, 'rgba(79,140,246,0.12)', 'rgba(79,140,246,0.45)', '#9ec0ff', '#4f8cf6'],
-        ['btnLedRed',   rOn, 'rgba(229,72,77,0.14)',  'rgba(229,72,77,0.50)',  '#ff9c9f', '#e5484d']
+        ['btnLedGreen', gOn, 'var(--led-green-bg)', 'var(--led-green-border)', 'var(--led-green-ink)', 'var(--led-green)'],
+        ['btnLedBlue',  bOn, 'var(--led-blue-bg)',  'var(--led-blue-border)',  'var(--led-blue-ink)',  'var(--led-blue)'],
+        ['btnLedRed',   rOn, 'var(--led-red-bg)',   'var(--led-red-border)',   'var(--led-red-ink)',   'var(--led-red)']
       ];
       btnMap.forEach(([id, active, bgActive, borderActive, textActive, dotColor]) => {
         const el = document.getElementById(id);
         if (!el) return;
         if (el.style) {
           el.style.background = active ? bgActive : 'var(--bg-raised)';
-          el.style.border = `1px solid ${active ? borderActive : 'var(--hairline)'}`;
+          el.style.border = `1px solid ${active ? borderActive : 'var(--hairline-strong)'}`;
           el.style.color = active ? textActive : 'var(--text-muted)';
         }
         const dot = el.querySelector('span');
-        if (dot && dot.style) dot.style.background = active ? dotColor : '#46494f';
+        if (dot && dot.style) dot.style.background = active ? dotColor : '#9d9689';
       });
 
       const buzzBtn = document.getElementById('btnBuzzerManual');
       if (buzzBtn && buzzBtn.style) {
-        buzzBtn.style.background = buzzOn ? 'rgba(217,130,43,0.18)' : 'var(--bg-raised)';
-        buzzBtn.style.border = `1px solid ${buzzOn ? 'rgba(217,130,43,0.5)' : 'var(--hairline)'}`;
-        buzzBtn.style.color = buzzOn ? '#f3cf9c' : 'var(--text-muted)';
+        buzzBtn.style.background = buzzOn ? 'var(--led-amber-bg)' : 'var(--bg-raised)';
+        buzzBtn.style.border = `1px solid ${buzzOn ? 'var(--led-amber-border)' : 'var(--hairline-strong)'}`;
+        buzzBtn.style.color = buzzOn ? 'var(--led-amber-ink)' : 'var(--text-muted)';
       }
 
       const simDots = [
-        ['simDotGreen', gOn, '#30b37b'],
-        ['simDotBlue',  bOn, '#4f8cf6'],
-        ['simDotRed',   rOn, '#e5484d']
+        ['simDotGreen', gOn, '#1f8a58'],
+        ['simDotBlue',  bOn, '#2e6be6'],
+        ['simDotRed',   rOn, '#c83e3e']
       ];
       simDots.forEach(([id, active, dotCol]) => {
         const dot = document.getElementById(id);
-        if (dot && dot.style) dot.style.background = active ? dotCol : '#35383e';
+        if (dot && dot.style) dot.style.background = active ? dotCol : '#c5beb0';
       });
 
       const ring = document.getElementById('simLedRing');
       const simStatusText = document.getElementById('simLedStatusText');
       if (ring && ring.style) {
-        ring.style.borderColor = rOn ? '#e5484d' : (bOn ? '#4f8cf6' : (gOn ? '#30b37b' : '#35383e'));
+        ring.style.borderColor = rOn ? '#c83e3e' : (bOn ? '#2e6be6' : (gOn ? '#1f8a58' : '#7b756b'));
       }
       if (simStatusText) {
         if (statusLabelOverride) {
           simStatusText.innerText = statusLabelOverride;
-          if (simStatusText.style) simStatusText.style.color = rOn ? '#ff9c9f' : (bOn ? '#9ec0ff' : (gOn ? '#75dfb0' : 'var(--text-muted)'));
+          if (simStatusText.style) simStatusText.style.color = rOn ? 'var(--led-red-ink)' : (bOn ? 'var(--led-blue-ink)' : (gOn ? 'var(--led-green-ink)' : 'var(--text-muted)'));
         } else if (!autoMode) {
           const activeNames = [gOn && 'Green', bOn && 'Blue', rOn && 'Red', buzzOn && 'Buzzer'].filter(Boolean);
           simStatusText.innerText = `Manual Mode: ${activeNames.length ? activeNames.join(' + ') + ' ON' : 'All Outputs OFF'}`;
-          if (simStatusText.style) simStatusText.style.color = '#f3cf9c';
+          if (simStatusText.style) simStatusText.style.color = 'var(--led-amber-ink)';
         } else if (rOn) {
           simStatusText.innerText = 'Red LED ON: Posture / Absence Alert';
-          if (simStatusText.style) simStatusText.style.color = '#ff9c9f';
+          if (simStatusText.style) simStatusText.style.color = 'var(--led-red-ink)';
         } else if (bOn) {
           simStatusText.innerText = 'Blue LED ON: Student Away / Standby';
-          if (simStatusText.style) simStatusText.style.color = '#9ec0ff';
+          if (simStatusText.style) simStatusText.style.color = 'var(--led-blue-ink)';
         } else if (gOn) {
           simStatusText.innerText = 'Green LED ON: Optimal Posture & Present';
-          if (simStatusText.style) simStatusText.style.color = '#75dfb0';
+          if (simStatusText.style) simStatusText.style.color = 'var(--led-green-ink)';
         } else {
           simStatusText.innerText = 'LEDs Disabled in Settings';
           if (simStatusText.style) simStatusText.style.color = 'var(--text-muted)';
@@ -2284,11 +2370,11 @@
 
       const tabRing = document.getElementById('simStatusRingLed');
       if (tabRing && tabRing.style) {
-        tabRing.style.background = rOn ? '#e5484d' : (bOn ? '#4f8cf6' : (gOn ? '#30b37b' : '#35383e'));
+        tabRing.style.background = rOn ? '#c83e3e' : (bOn ? '#2e6be6' : (gOn ? '#1f8a58' : '#c5beb0'));
       }
       const buzzerLed = document.getElementById('simBuzzerLed');
       if (buzzerLed && buzzerLed.style) {
-        buzzerLed.style.background = buzzOn ? '#b92b30' : '#1f2124';
+        buzzerLed.style.background = buzzOn ? '#b92b30' : '#e3ddd0';
         buzzerLed.style.border = `1px solid ${buzzOn ? '#b92b30' : 'var(--hairline-strong)'}`;
         buzzerLed.style.color = buzzOn ? '#ffffff' : 'var(--text-muted)';
       }
@@ -2405,8 +2491,9 @@
         if (baseLabel) {
           baseLabel.innerText = 'Unlocked';
           if (baseLabel.style) {
+            baseLabel.style.backgroundColor = 'var(--bg-raised)';
             baseLabel.style.color = 'var(--text-muted)';
-            baseLabel.style.borderColor = 'var(--hairline)';
+            baseLabel.style.borderColor = 'var(--hairline-strong)';
           }
         }
         return;
@@ -2427,8 +2514,9 @@
         if (baseLabel) {
           baseLabel.innerText = '5s Calibrating';
           if (baseLabel.style) {
-            baseLabel.style.color = '#f0be82';
-            baseLabel.style.borderColor = 'rgba(217, 130, 43, 0.45)';
+            baseLabel.style.backgroundColor = 'var(--led-amber-bg)';
+            baseLabel.style.color = 'var(--led-amber-ink)';
+            baseLabel.style.borderColor = 'var(--led-amber-border)';
           }
         }
       } else if (locked && baselineCm !== null) {
@@ -2445,7 +2533,8 @@
         if (baseLabel) {
           baseLabel.innerText = `Lock ${Math.round(baselineCm)}cm`;
           if (baseLabel.style) {
-            baseLabel.style.color = '#f28b5e';
+            baseLabel.style.backgroundColor = 'var(--accent-soft)';
+            baseLabel.style.color = 'var(--accent-ink)';
             baseLabel.style.borderColor = 'var(--accent-border)';
           }
         }
@@ -2459,8 +2548,9 @@
         if (baseLabel) {
           baseLabel.innerText = 'Locked';
           if (baseLabel.style) {
-            baseLabel.style.color = 'var(--led-green)';
-            baseLabel.style.borderColor = 'rgba(48, 179, 123, 0.4)';
+            baseLabel.style.backgroundColor = 'var(--led-green-bg)';
+            baseLabel.style.color = 'var(--led-green-ink)';
+            baseLabel.style.borderColor = 'var(--led-green-border)';
           }
         }
       } else {
@@ -2474,8 +2564,9 @@
         if (baseLabel) {
           baseLabel.innerText = 'Unlocked';
           if (baseLabel.style) {
+            baseLabel.style.backgroundColor = 'var(--bg-raised)';
             baseLabel.style.color = 'var(--text-muted)';
-            baseLabel.style.borderColor = 'var(--hairline)';
+            baseLabel.style.borderColor = 'var(--hairline-strong)';
           }
         }
       }
@@ -2485,7 +2576,7 @@
         cursorEl.style.opacity = '1';
         cursorEl.style.backgroundColor = !isPresent
           ? 'var(--led-amber)'
-          : (distVal < minDist ? 'var(--led-red)' : 'var(--led-green)');
+          : (distVal < minDist ? 'var(--led-red)' : 'var(--bg-carbon)');
       }
     }
 
@@ -2507,13 +2598,13 @@
       if (!isPresent) {
         if (presenceStat) {
           presenceStat.innerText = "Student Away";
-          presenceStat.className = "text-xs font-medium mt-1 whitespace-nowrap";
-          if (presenceStat.style) presenceStat.style.color = "var(--led-amber)";
+          presenceStat.className = "text-xs font-semibold mt-0.5 whitespace-nowrap";
+          if (presenceStat.style) presenceStat.style.color = "var(--led-amber-ink)";
         }
         if (pirLed) {
-          pirLed.className = "w-6 h-6 mx-auto rounded-full flex items-center justify-center text-[11px] font-semibold";
+          pirLed.className = "w-6 h-6 mx-auto rounded-full flex items-center justify-center text-xs font-bold";
           if (pirLed.style) {
-            pirLed.style.background = "var(--bg-raised)";
+            pirLed.style.background = "#e3ddd0";
             pirLed.style.border = "1px solid var(--hairline-strong)";
             pirLed.style.color = "var(--text-muted)";
           }
@@ -2521,15 +2612,15 @@
       } else {
         if (presenceStat) {
           presenceStat.innerText = "Student Present";
-          presenceStat.className = "text-xs font-medium mt-1 whitespace-nowrap";
-          if (presenceStat.style) presenceStat.style.color = "var(--led-green)";
+          presenceStat.className = "text-xs font-semibold mt-0.5 whitespace-nowrap";
+          if (presenceStat.style) presenceStat.style.color = "var(--led-green-ink)";
         }
         if (pirLed) {
-          pirLed.className = "w-6 h-6 mx-auto rounded-full flex items-center justify-center text-[11px] font-semibold";
+          pirLed.className = "w-6 h-6 mx-auto rounded-full flex items-center justify-center text-xs font-bold";
           if (pirLed.style) {
-            pirLed.style.background = "rgba(48, 179, 123, 0.18)";
-            pirLed.style.border = "1px solid var(--led-green)";
-            pirLed.style.color = "var(--led-green)";
+            pirLed.style.background = "var(--led-green-bg)";
+            pirLed.style.border = "1px solid var(--led-green-border)";
+            pirLed.style.color = "var(--led-green-ink)";
           }
         }
       }
@@ -2539,7 +2630,7 @@
         if (distStatus) {
           distStatus.innerText = "Bad Posture (<" + minDist + "cm)";
           distStatus.className = "block text-xs mt-0.5 font-semibold";
-          if (distStatus.style) distStatus.style.color = "var(--led-red)";
+          if (distStatus.style) distStatus.style.color = "var(--led-red-ink)";
         }
         if (!suppressLocalAlerts) {
           if (alertBanner) alertBanner.classList.remove('hidden');
@@ -2560,8 +2651,8 @@
         if (!suppressLocalAlerts && alertBanner) alertBanner.classList.add('hidden');
         if (distStatus) {
           distStatus.innerText = isPresent ? "Optimal Posture" : "Standby";
-          distStatus.className = "block text-xs mt-0.5 font-medium";
-          if (distStatus.style) distStatus.style.color = isPresent ? "var(--led-green)" : "var(--text-muted)";
+          distStatus.className = "block text-xs mt-0.5 font-semibold";
+          if (distStatus.style) distStatus.style.color = isPresent ? "var(--led-green-ink)" : "var(--text-muted)";
         }
       }
 
@@ -2634,6 +2725,8 @@
     function toggleFocusSound() {
       initAudio();
       const btn = document.getElementById('soundToggleBtn');
+      const heroAudioBtn = document.getElementById('timerAudioBtn');
+      const heroAudioIcon = document.getElementById('timerAudioIcon');
       if (!focusSoundPlaying) {
         const bufferSize = 2 * audioCtx.sampleRate;
         const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
@@ -2651,15 +2744,27 @@
         focusNoiseNode.connect(audioCtx.destination);
         focusNoiseNode.start();
         focusSoundPlaying = true;
-        btn.innerHTML = `<i class="fa-solid fa-volume-high text-[11px]"></i> Rain On`;
-        btn.className = "mt-1 text-left text-xs font-semibold ss-press flex items-center gap-1";
-        if (btn.style) btn.style.color = "var(--accent-soft)";
+        btn.innerHTML = `<i class="fa-solid fa-volume-high text-xs"></i> Rain On`;
+        btn.className = "mt-0.5 text-left text-xs font-bold ss-press flex items-center gap-1";
+        if (btn.style) btn.style.color = "var(--accent-ink)";
+        if (heroAudioBtn && heroAudioBtn.style) {
+          heroAudioBtn.style.background = "var(--accent-soft)";
+          heroAudioBtn.style.borderColor = "var(--accent-border)";
+          heroAudioBtn.style.color = "var(--accent-ink)";
+        }
+        if (heroAudioIcon) heroAudioIcon.className = "fa-solid fa-volume-high text-sm";
       } else {
         if (focusNoiseNode) focusNoiseNode.stop();
         focusSoundPlaying = false;
-        btn.innerHTML = `<i class="fa-solid fa-volume-xmark text-[11px]"></i> Off`;
-        btn.className = "mt-1 text-left text-xs font-medium ss-press flex items-center gap-1";
+        btn.innerHTML = `<i class="fa-solid fa-volume-xmark text-xs"></i> Off`;
+        btn.className = "mt-0.5 text-left text-xs font-semibold ss-press flex items-center gap-1";
         if (btn.style) btn.style.color = "var(--text-secondary)";
+        if (heroAudioBtn && heroAudioBtn.style) {
+          heroAudioBtn.style.background = "var(--bg-raised)";
+          heroAudioBtn.style.borderColor = "var(--hairline-strong)";
+          heroAudioBtn.style.color = "var(--text-primary)";
+        }
+        if (heroAudioIcon) heroAudioIcon.className = "fa-solid fa-headphones text-sm";
       }
     }
 
@@ -2703,11 +2808,11 @@
           if (connDot.style) connDot.style.backgroundColor = 'var(--led-blue)';
         }
         if (connBadge) {
-          connBadge.className = 'cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-medium ss-press';
+          connBadge.className = 'cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-semibold ss-press';
           if (connBadge.style) {
-            connBadge.style.backgroundColor = 'var(--bg-raised)';
-            connBadge.style.borderColor = 'rgba(79, 140, 246, 0.45)';
-            connBadge.style.color = '#b8d1ff';
+            connBadge.style.backgroundColor = 'var(--led-blue-bg)';
+            connBadge.style.borderColor = 'var(--led-blue-border)';
+            connBadge.style.color = 'var(--led-blue-ink)';
           }
         }
         if (disconnectRow) disconnectRow.classList.remove('hidden');
@@ -2721,11 +2826,11 @@
           if (connDot.style) connDot.style.backgroundColor = 'var(--led-green)';
         }
         if (connBadge) {
-          connBadge.className = 'cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-medium ss-press';
+          connBadge.className = 'cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-semibold ss-press';
           if (connBadge.style) {
-            connBadge.style.backgroundColor = 'var(--bg-raised)';
-            connBadge.style.borderColor = 'rgba(48, 179, 123, 0.45)';
-            connBadge.style.color = '#a8e3c7';
+            connBadge.style.backgroundColor = 'var(--led-green-bg)';
+            connBadge.style.borderColor = 'var(--led-green-border)';
+            connBadge.style.color = 'var(--led-green-ink)';
           }
         }
         if (disconnectRow) disconnectRow.classList.remove('hidden');
@@ -2739,18 +2844,18 @@
           if (connDot.style) connDot.style.backgroundColor = desktopDemoUnlocked ? 'var(--led-green)' : 'var(--led-blue)';
         }
         if (connBadge) {
-          connBadge.className = 'cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-medium ss-press';
+          connBadge.className = 'cursor-pointer h-8 flex items-center gap-1.5 px-2.5 rounded-md text-xs font-semibold ss-press';
           if (connBadge.style) {
-            connBadge.style.backgroundColor = 'var(--bg-card)';
-            connBadge.style.borderColor = desktopDemoUnlocked ? 'rgba(48, 179, 123, 0.4)' : 'var(--hairline-strong)';
-            connBadge.style.color = desktopDemoUnlocked ? 'var(--led-green)' : 'var(--text-secondary)';
+            connBadge.style.backgroundColor = desktopDemoUnlocked ? 'var(--led-green-bg)' : 'var(--bg-raised)';
+            connBadge.style.borderColor = desktopDemoUnlocked ? 'var(--led-green-border)' : 'var(--hairline-strong)';
+            connBadge.style.color = desktopDemoUnlocked ? 'var(--led-green-ink)' : 'var(--text-secondary)';
           }
         }
         if (disconnectRow) disconnectRow.classList.add('hidden');
         if (simTitle) simTitle.innerText = 'Sensor Hardware Simulation';
         if (simBadge) {
           simBadge.innerText = 'Simulator';
-          simBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded-md';
+          simBadge.className = 'text-xs font-mono font-semibold px-2 py-0.5 rounded-md';
           if (simBadge.style) {
             simBadge.style.backgroundColor = 'var(--bg-raised)';
             simBadge.style.borderColor = 'var(--hairline-strong)';
@@ -3128,17 +3233,17 @@
       if (data.calibCalibrating) {
         if (simBadge) {
           simBadge.innerText = '5s Calibrating...';
-          simBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded-md';
+          simBadge.className = 'text-xs font-mono font-semibold px-2 py-0.5 rounded-md';
           if (simBadge.style) {
-            simBadge.style.backgroundColor = 'rgba(217, 130, 43, 0.14)';
-            simBadge.style.borderColor = 'rgba(217, 130, 43, 0.45)';
-            simBadge.style.color = '#f0be82';
+            simBadge.style.backgroundColor = 'var(--led-amber-bg)';
+            simBadge.style.borderColor = 'var(--led-amber-border)';
+            simBadge.style.color = 'var(--led-amber-ink)';
           }
         }
         if (distStatusEl && data.stateStr === 'STUDYING') {
           distStatusEl.innerText = '5s Auto-Calibrating';
           distStatusEl.className = 'block text-xs mt-0.5 font-semibold';
-          if (distStatusEl.style) distStatusEl.style.color = 'var(--led-amber)';
+          if (distStatusEl.style) distStatusEl.style.color = 'var(--led-amber-ink)';
         }
       } else if (data.calibLocked) {
         const hasBase = (typeof data.calibBaselineCm === 'number' && data.calibBaselineCm > 0);
@@ -3147,25 +3252,25 @@
           : 'Locked Baseline';
         if (simBadge) {
           simBadge.innerText = lockedLabel;
-          simBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded-md';
+          simBadge.className = 'text-xs font-mono font-semibold px-2 py-0.5 rounded-md';
           if (simBadge.style) {
-            simBadge.style.backgroundColor = 'rgba(48, 179, 123, 0.14)';
-            simBadge.style.borderColor = 'rgba(48, 179, 123, 0.45)';
-            simBadge.style.color = '#a8e3c7';
+            simBadge.style.backgroundColor = 'var(--led-green-bg)';
+            simBadge.style.borderColor = 'var(--led-green-border)';
+            simBadge.style.color = 'var(--led-green-ink)';
           }
         }
         if (distStatusEl && data.stateStr === 'STUDYING' && !data.postureAlert && !data.absenceWarning && !data.continuousAlarm && simPresent) {
           distStatusEl.innerText = hasBase ? `Locked Constant: ${Math.round(data.calibBaselineCm)}cm` : 'Locked Constant';
-          distStatusEl.className = 'block text-xs mt-0.5 font-medium';
-          if (distStatusEl.style) distStatusEl.style.color = 'var(--led-green)';
+          distStatusEl.className = 'block text-xs mt-0.5 font-semibold';
+          if (distStatusEl.style) distStatusEl.style.color = 'var(--led-green-ink)';
         }
       } else if (simBadge) {
         simBadge.innerText = 'Live Hardware';
-        simBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded-md';
+        simBadge.className = 'text-xs font-mono font-semibold px-2 py-0.5 rounded-md';
         if (simBadge.style) {
-          simBadge.style.backgroundColor = 'rgba(79, 140, 246, 0.14)';
-          simBadge.style.borderColor = 'rgba(79, 140, 246, 0.45)';
-          simBadge.style.color = '#b8d1ff';
+          simBadge.style.backgroundColor = 'var(--led-blue-bg)';
+          simBadge.style.borderColor = 'var(--led-blue-border)';
+          simBadge.style.color = 'var(--led-blue-ink)';
         }
       }
 
@@ -3464,7 +3569,7 @@
       if (inputId && !isValidCloudId(inputId)) {
         showToast('Invalid Sync ID (use 1–64 letters, numbers, _ or -)', true);
         const statusEl = document.getElementById('cloudSyncStatus');
-        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1" style="color:var(--led-amber);"></i> Invalid Sync ID';
+        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1" style="color:var(--led-amber-ink);"></i> Invalid Sync ID';
         return false;
       }
       const storedId = (localStorage.getItem('studysense_user_id') || '').trim();
@@ -3492,11 +3597,11 @@
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
         });
         const statusEl = document.getElementById('cloudSyncStatus');
-        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-check mr-1" style="color:var(--led-green);"></i> Synced to Cloud';
+        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-check mr-1" style="color:var(--led-green-ink);"></i> Synced to Cloud';
         if (!silent) showToast('Data backed up to cloud');
       } catch (err) {
         const statusEl = document.getElementById('cloudSyncStatus');
-        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-hard-drive mr-1" style="color:var(--led-amber);"></i> Sync unavailable (Stored locally)';
+        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-hard-drive mr-1" style="color:var(--led-amber-ink);"></i> Sync unavailable (Stored locally)';
         if (!silent) showToast('Cloud sync unavailable (saved locally)', true);
       }
     }
@@ -3593,7 +3698,7 @@
           }
         }
         const statusEl = document.getElementById('cloudSyncStatus');
-        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-arrow-down mr-1" style="color:var(--led-green);"></i> Restored from Cloud';
+        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-cloud-arrow-down mr-1" style="color:var(--led-green-ink);"></i> Restored from Cloud';
         showToast('Profiles restored from cloud');
         return true;
       } catch (err) {
@@ -3639,15 +3744,15 @@
 
         if (isNewer) {
           if (versionEl) {
-            versionEl.className = 'text-xs mt-0.5';
-            if (versionEl.style) versionEl.style.color = 'var(--led-amber)';
+            versionEl.className = 'text-xs mt-0.5 font-medium';
+            if (versionEl.style) versionEl.style.color = 'var(--led-amber-ink)';
             versionEl.innerHTML = `<i class="fa-solid fa-arrow-up-right-dots mr-1"></i> Update available: v${escapeHtml(remoteName)}`;
           }
           showToast(`Update available: v${remoteName}`);
         } else {
           if (versionEl) {
-            versionEl.className = 'text-xs mt-0.5';
-            if (versionEl.style) versionEl.style.color = 'var(--led-green)';
+            versionEl.className = 'text-xs mt-0.5 font-medium';
+            if (versionEl.style) versionEl.style.color = 'var(--led-green-ink)';
             versionEl.innerHTML = `<i class="fa-solid fa-check-circle mr-1"></i> Version ${escapeHtml(APP_VERSION_NAME)} (Up to date)`;
           }
           showToast(`You are on the latest version (${APP_VERSION_NAME})`);
@@ -3673,7 +3778,7 @@
       if (targetTab) targetTab.classList.remove('hidden');
       if (targetNav) {
         targetNav.className = "flex flex-col items-center justify-center py-1 ss-press";
-        if (targetNav.style) targetNav.style.color = "var(--accent)";
+        if (targetNav.style) targetNav.style.color = "var(--accent-ink)";
       }
 
       // Reset scroll position to top of tab
